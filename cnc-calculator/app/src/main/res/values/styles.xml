@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Калькулятор ЧПУ</string>
+    <color name="launcher_background">#F1F4F5</color>
+    <string name="unit_dropdown">%1$s  ▾</string>
+    <string name="tip_total">Чаевые %1$s   ·   Всего %2$s</string>
+    <string name="tip_share">С человека %1$s</string>
+    <style name="InputFieldTheme" parent="">
+        <item name="android:colorAccent">#3974DE</item>
+    </style>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8F8F8</item>
+        <item name="android:colorAccent">#15714B</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="AppThemeDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0C0E</item>
+        <item name="android:colorAccent">#FFAD4E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+</resources>
