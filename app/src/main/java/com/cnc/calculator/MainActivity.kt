@@ -28,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -97,6 +100,7 @@ class MainActivity : ComponentActivity() {
                 val latestActiveTool by rememberUpdatedState(activeTool)
                 var isWorkshopInnerOpen by remember { mutableStateOf(false) }
                 val latestWsInnerOpen by rememberUpdatedState(isWorkshopInnerOpen)
+                var referenceCategoryRow by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
                 // Staged progressive pre-warming so cold startup stays instant
                 var isPanelsWarm by remember { mutableStateOf(false) }
@@ -324,6 +328,14 @@ class MainActivity : ComponentActivity() {
 
                                     // Don't hijack drag handles, clipboard menu, or inner specialized tool screens
                                     if (onSelectionHandle || onClipboardPopup || latestActiveTool != null) {
+                                        return@awaitEachGesture
+                                    }
+
+                                    // Let the category row handle the whole drag, including at its scroll limits.
+                                    val categoryRow = referenceCategoryRow
+                                    if (workshopProgress.value > 0.05f && categoryRow?.isAttached == true &&
+                                        categoryRow.boundsInRoot().contains(down.position)
+                                    ) {
                                         return@awaitEachGesture
                                     }
 
@@ -809,6 +821,9 @@ class MainActivity : ComponentActivity() {
                                     onToggleWorkshopFavorite = vm::toggleWorkshopFavorite,
                                     onToggleFavoriteThread = vm::toggleFavoriteThread,
                                     onInnerModuleOpenChange = { isWorkshopInnerOpen = it },
+                                    referenceCategoryRowModifier = Modifier.onGloballyPositioned {
+                                        referenceCategoryRow = it
+                                    },
                                     onCloseWorkshop = { animateWorkshopTo(false) }
                                 )
 

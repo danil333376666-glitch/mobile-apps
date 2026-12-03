@@ -115,6 +115,7 @@ fun WorkshopScreen(
     onToggleWorkshopFavorite: (WorkshopModuleId) -> Boolean,
     onToggleFavoriteThread: (String) -> Boolean,
     onInnerModuleOpenChange: (Boolean) -> Unit = {},
+    referenceCategoryRowModifier: Modifier = Modifier,
     onCloseWorkshop: () -> Unit
 ) {
     val view = LocalView.current
@@ -274,7 +275,8 @@ fun WorkshopScreen(
                                 surfaceColor = surfaceColor,
                                 primaryText = primaryText,
                                 secondaryText = secondaryText,
-                                dividerColor = dividerColor
+                                dividerColor = dividerColor,
+                                categoryRowModifier = referenceCategoryRowModifier
                             )
                         }
                         WorkshopBottomTab.CNC -> {
@@ -1146,7 +1148,8 @@ private fun WorkshopReferenceTab(
     surfaceColor: Color,
     primaryText: Color,
     secondaryText: Color,
-    dividerColor: Color
+    dividerColor: Color,
+    categoryRowModifier: Modifier
 ) {
     val accentId = AppThemeState.accentColorId
     val palette = remember(isDarkTheme, accentId) { workshopPalette(isDarkTheme) }
@@ -1216,7 +1219,7 @@ private fun WorkshopReferenceTab(
 
         // Category Filter Chips
         Row(
-            modifier = Modifier
+            modifier = categoryRowModifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
