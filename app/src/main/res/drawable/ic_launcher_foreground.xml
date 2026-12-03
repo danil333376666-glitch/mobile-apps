@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top-left dark circle (+) center (38.5, 38.5), radius 14.5 -->
+    <path
+        android:fillColor="#2D3337"
+        android:pathData="M38.5,24 A14.5,14.5 0 1,1 38.49,24 Z" />
+
+    <!-- Bottom-left dark circle (-) center (38.5, 69.5), radius 14.5 -->
+    <path
+        android:fillColor="#202528"
+        android:pathData="M38.5,55 A14.5,14.5 0 1,1 38.49,55 Z" />
+
+    <!-- Right tall vibrant green capsule (=) x:[55..84], y:[24..84], r=14.5 -->
+    <path
+        android:fillColor="#66C418"
+        android:pathData="M69.5,24 A14.5,14.5 0 0,1 84,38.5 L84,69.5 A14.5,14.5 0 0,1 69.5,84 A14.5,14.5 0 0,1 55,69.5 L55,38.5 A14.5,14.5 0 0,1 69.5,24 Z" />
+
+    <!-- Plus symbol horizontal bar -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M31.2,38.5 L45.8,38.5" />
+
+    <!-- Plus symbol vertical bar -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M38.5,31.2 L38.5,45.8" />
+
+    <!-- Minus symbol bar -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M31.2,69.5 L45.8,69.5" />
+
+    <!-- Equals symbol top bar -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M62.5,50.5 L76.5,50.5" />
+
+    <!-- Equals symbol bottom bar -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M62.5,57.5 L76.5,57.5" />
+</vector>

@@ -1,5 +1,5 @@
 {
-  "name": "Mobile apps",
+  "name": "CalculatorCNC",
   "image": "mcr.microsoft.com/devcontainers/java:1-17-bookworm",
   "containerEnv": {
     "ANDROID_HOME": "/home/vscode/android-sdk"

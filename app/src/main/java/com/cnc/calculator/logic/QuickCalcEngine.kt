@@ -1,0 +1,176 @@
+package com.cnc.calculator.logic
+
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+enum class QuickCalcMode(val title: String, val shortTitle: String) {
+    CHAMFER_COMP("Фаска + R пластины", "Фаска + R"),
+    TAPER_ANGLE("Конус и угол", "Конус / Угол"),
+    ROUGHNESS_TIME("Подача, Ra и время", "Подача / Ra"),
+    STOCK_HEX_SQ("Заготовка 6-гр / □", "6-гр / Квадрат"),
+    BOLT_CIRCLE("Отверстия по кругу (PCD)", "Отверстия PCD"),
+    CUTTING_POWER("Режимы и мощность кВт", "Мощность кВт"),
+    DRILL_POINT("Конус сверла (заход Z)", "Конус сверла"),
+    RIGHT_TRIANGLE("Прямоуг. треугольник", "Треугольник"),
+    MILLING_FEED("Фрезерование (n, Vf)", "Фрезерование"),
+    ARC_CHORD("Дуга, хорда и сегмент", "Дуга / Хорда"),
+    HARDNESS_CONV("Перевод твёрдости", "Твёрдость"),
+    BATCH_TIME("Время всей партии", "Время партии")
+}
+
+data class ChamferCompResult(
+    val chamferZ: Double,
+    val chamferXRad: Double,
+    val compensatedZ: Double,
+    val compensatedXDia: Double,
+    val startDiaNoComp: Double,
+    val startDiaComp: Double
+)
+
+data class TaperResult(
+    val halfAngleDeg: Double,
+    val fullAngleDeg: Double,
+    val taperRatioK: Double,
+    val slopePercent: Double,
+    val diaChangePerMm: Double
+)
+
+data class RoughnessTimeResult(
+    val rzMicrons: Double,
+    val raMicrons: Double,
+    val feedMmPerMin: Double,
+    val passTimeSec: Double,
+    val recommendedFeedForRa: Double
+)
+
+data class BoltHoleCoord(val index: Int, val angleDeg: Double, val xMm: Double, val yMm: Double)
+data class BoltCircleResult(val chordMm: Double, val stepAngleDeg: Double, val holes: List<BoltHoleCoord>)
+data class CuttingPowerResult(val rpm: Double, val mrrCm3Min: Double, val powerKw: Double)
+data class DrillPointResult(val tipLengthMm: Double, val totalDepthMm: Double)
+data class TriangleResult(val sideA: Double, val sideB: Double, val hypC: Double, val angleADeg: Double, val angleBDeg: Double)
+data class MillingFeedResult(val rpm: Double, val feedPerRevMm: Double, val tableFeedMmMin: Double)
+data class ArcChordResult(val chordMm: Double, val arcLengthMm: Double, val sagittaHeightMm: Double)
+data class HardnessResult(val hrc: Double, val hb: Double, val hv: Double, val tensileMpa: Double)
+data class BatchTimeResult(val totalMinutes: Double, val hours: Int, val remMinutes: Int, val partsPerHour: Double)
+
+object QuickCalcEngine {
+
+    fun calcChamferComp(outerDiaMm: Double, chamferLengthZ: Double, angleDeg: Double, noseRadiusR: Double): ChamferCompResult? {
+        if (outerDiaMm <= 0.0 || chamferLengthZ <= 0.0 || angleDeg <= 1.0 || angleDeg >= 89.0 || noseRadiusR < 0.0) return null
+        val aRad = Math.toRadians(angleDeg)
+        val chamferRadX = chamferLengthZ * tan(aRad)
+        val deltaZ = noseRadiusR * (1.0 - tan(Math.toRadians((90.0 - angleDeg) / 2.0)))
+        val deltaXRad = noseRadiusR * (1.0 - tan(Math.toRadians(angleDeg / 2.0)))
+        val compZ = chamferLengthZ + deltaZ
+        val compXDia = 2.0 * (chamferRadX + deltaXRad)
+        return ChamferCompResult(chamferLengthZ, chamferRadX, compZ, compXDia, (outerDiaMm - 2.0 * chamferRadX).coerceAtLeast(0.0), (outerDiaMm - compXDia).coerceAtLeast(0.0))
+    }
+
+    fun calcTaper(bigDiaMm: Double, smallDiaMm: Double, lengthMm: Double): TaperResult? {
+        if (lengthMm <= 0.0 || bigDiaMm <= smallDiaMm || smallDiaMm < 0.0) return null
+        val diff = bigDiaMm - smallDiaMm
+        val halfDeg = Math.toDegrees(atan((diff / 2.0) / lengthMm))
+        return TaperResult(halfDeg, halfDeg * 2.0, lengthMm / diff, (diff / (2.0 * lengthMm)) * 100.0, diff / lengthMm)
+    }
+
+    fun calcRoughnessAndTime(feedMmRev: Double, noseRadiusMm: Double, rpm: Double, cutLengthMm: Double, targetRaMicrons: Double): RoughnessTimeResult? {
+        if (feedMmRev <= 0.0 || noseRadiusMm <= 0.0 || rpm <= 0.0 || cutLengthMm <= 0.0) return null
+        val rz = (feedMmRev * feedMmRev) / (8.0 * noseRadiusMm) * 1000.0
+        val ra = rz / 4.0
+        val vf = feedMmRev * rpm
+        val timeSec = (cutLengthMm / vf) * 60.0
+        val recF = sqrt((targetRaMicrons.coerceAtLeast(0.1) * 32.0 * noseRadiusMm) / 1000.0)
+        return RoughnessTimeResult(rz, ra, vf, timeSec, recF)
+    }
+
+    fun calcStockMinRoundForHex(acrossFlatsS: Double): Double? = if (acrossFlatsS > 0.0) acrossFlatsS / cos(Math.toRadians(30.0)) else null
+    fun calcStockMinRoundForSquare(sideS: Double): Double? = if (sideS > 0.0) sideS * sqrt(2.0) else null
+
+    fun calcBoltCircle(pcdMm: Double, holeCount: Int, startAngleDeg: Double): BoltCircleResult? {
+        if (pcdMm <= 0.0 || holeCount < 2 || holeCount > 72) return null
+        val r = pcdMm / 2.0
+        val step = 360.0 / holeCount
+        val chord = pcdMm * sin(Math.toRadians(180.0 / holeCount))
+        val holes = (0 until holeCount).map { i ->
+            val deg = (startAngleDeg + i * step) % 360.0
+            val rad = Math.toRadians(deg)
+            BoltHoleCoord(i + 1, deg, r * cos(rad), r * sin(rad))
+        }
+        return BoltCircleResult(chord, step, holes)
+    }
+
+    fun calcCuttingPower(diameterMm: Double, vcMMin: Double, apMm: Double, feedMmRev: Double, kcNmm2: Double = 2100.0, efficiency: Double = 0.80): CuttingPowerResult? {
+        if (diameterMm <= 0.0 || vcMMin <= 0.0 || apMm <= 0.0 || feedMmRev <= 0.0 || kcNmm2 <= 0.0) return null
+        val rpm = (1000.0 * vcMMin) / (PI * diameterMm)
+        val q = vcMMin * apMm * feedMmRev
+        val kw = (vcMMin * apMm * feedMmRev * kcNmm2) / (60000.0 * efficiency)
+        return CuttingPowerResult(rpm, q, kw)
+    }
+
+    fun calcDrillPoint(drillDiaMm: Double, pointAngleDeg: Double, cylDepthMm: Double): DrillPointResult? {
+        if (drillDiaMm <= 0.0 || pointAngleDeg <= 10.0 || pointAngleDeg >= 179.0 || cylDepthMm < 0.0) return null
+        val tip = (drillDiaMm / 2.0) / tan(Math.toRadians(pointAngleDeg / 2.0))
+        return DrillPointResult(tip, cylDepthMm + tip)
+    }
+
+    fun calcRightTriangleLegs(a: Double, b: Double): TriangleResult? {
+        if (a <= 0.0 || b <= 0.0) return null
+        val c = hypot(a, b)
+        val angA = Math.toDegrees(atan(a / b))
+        return TriangleResult(a, b, c, angA, 90.0 - angA)
+    }
+
+    fun calcMillingFeed(cutterDiaMm: Double, vcMMin: Double, teethZ: Int, fzMm: Double): MillingFeedResult? {
+        if (cutterDiaMm <= 0.0 || vcMMin <= 0.0 || teethZ <= 0 || fzMm <= 0.0) return null
+        val rpm = (1000.0 * vcMMin) / (PI * cutterDiaMm)
+        val fRev = fzMm * teethZ
+        return MillingFeedResult(rpm, fRev, fRev * rpm)
+    }
+
+    fun calcArcChord(radiusMm: Double, angleDeg: Double): ArcChordResult? {
+        if (radiusMm <= 0.0 || angleDeg <= 0.0 || angleDeg >= 360.0) return null
+        val rad = Math.toRadians(angleDeg)
+        val chord = 2.0 * radiusMm * sin(rad / 2.0)
+        val arcLen = radiusMm * rad
+        val sagitta = radiusMm * (1.0 - cos(rad / 2.0))
+        return ArcChordResult(chord, arcLen, sagitta)
+    }
+
+    // ASTM E140 approximate steel hardness conversion from HRC (20..68)
+    private val hrcTable = listOf(
+        Triple(20.0, 226.0, 238.0), Triple(25.0, 253.0, 266.0), Triple(30.0, 286.0, 302.0),
+        Triple(35.0, 327.0, 345.0), Triple(40.0, 371.0, 392.0), Triple(45.0, 421.0, 446.0),
+        Triple(50.0, 481.0, 513.0), Triple(55.0, 560.0, 595.0), Triple(60.0, 654.0, 697.0),
+        Triple(65.0, 739.0, 832.0), Triple(68.0, 780.0, 940.0)
+    )
+
+    fun convertFromHrc(hrc: Double): HardnessResult? {
+        if (hrc < 20.0 || hrc > 68.0) return null
+        for (i in 0 until hrcTable.lastIndex) {
+            val (h0, b0, v0) = hrcTable[i]
+            val (h1, b1, v1) = hrcTable[i + 1]
+            if (hrc in h0..h1) {
+                val t = (hrc - h0) / (h1 - h0)
+                val hb = b0 + t * (b1 - b0)
+                val hv = v0 + t * (v1 - v0)
+                return HardnessResult(hrc, hb, hv, hb * 3.45)
+            }
+        }
+        return null
+    }
+
+    fun calcBatchTime(cycleSec: Double, loadSec: Double, qty: Int, setupMin: Double): BatchTimeResult? {
+        if (cycleSec <= 0.0 || loadSec < 0.0 || qty <= 0 || setupMin < 0.0) return null
+        val partSec = cycleSec + loadSec
+        val totalMin = setupMin + (partSec * qty) / 60.0
+        val hrs = (totalMin / 60.0).toInt()
+        val remMin = (totalMin - hrs * 60).toInt()
+        return BatchTimeResult(totalMin, hrs, remMin, 3600.0 / partSec)
+    }
+}

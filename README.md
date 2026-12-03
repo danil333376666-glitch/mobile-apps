@@ -1,22 +1,17 @@
-# Mobile apps
+# CalculatorCNC
 
-Рабочее пространство для разработки мобильных приложений. Храните каждое приложение в отдельной папке внутри [`apps/`](apps/).
+Android app built with Kotlin and Jetpack Compose.
 
-## Работа в GitHub Codespaces
+Open the repository root in Android Studio and sync Gradle. Use JDK 17 or 21
+for Gradle and install Android SDK Platform 35.
 
-1. На странице репозитория откройте **Code → Codespaces** и создайте рабочее пространство на ветке `main`. При первом запуске установятся Java 17 и Android SDK Command-Line Tools.
-2. Для Android-проекта откройте терминал Codespaces, выполните `sdkmanager --licenses` и ознакомьтесь с условиями SDK.
-3. Установите компоненты под `compileSdk` вашего проекта. Например, для API 36:
+Build the debug APK:
 
-   ```sh
-   sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-   ```
+- Windows: `gradlew.bat assembleDebug`
+- Linux or macOS: `./gradlew assembleDebug`
 
-4. Перейдите в папку приложения с Gradle Wrapper и соберите отладочный APK:
+Run unit tests with the `testDebugUnitTest` Gradle task.
 
-   ```sh
-   cd apps/my-android-app
-   ./gradlew assembleDebug
-   ```
-
-   Для стандартного модуля `app` файл APK появится в `app/build/outputs/apk/debug/`.
+In GitHub Codespaces, the dev container installs the Android command-line
+tools. Before the first build, run `sdkmanager --licenses` and install the
+SDK packages with `sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0"`.
