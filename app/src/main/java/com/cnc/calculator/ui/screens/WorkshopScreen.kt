@@ -1,5 +1,6 @@
 package com.cnc.calculator.ui.screens
 
+import android.content.Intent
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -56,8 +57,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -78,6 +81,7 @@ import com.cnc.calculator.model.WorkshopBottomTab
 import com.cnc.calculator.model.WorkshopModule
 import com.cnc.calculator.model.WorkshopModuleId
 import com.cnc.calculator.model.WorkshopRegistry
+import com.cnc.calculator.revisor.ui.RevisorMainActivity
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
@@ -1342,6 +1346,7 @@ private fun WorkshopCncCodesTab(
     val isDark = AppThemeState.isDark
     val accentId = AppThemeState.accentColorId
     val palette = remember(isDark, accentId) { workshopPalette(isDark) }
+    val context = LocalContext.current
     val view = LocalView.current
     val clipboard = LocalClipboardManager.current
     val toastController = LocalClipboardPopupController.current
@@ -1373,7 +1378,6 @@ private fun WorkshopCncCodesTab(
         label = "cnc_tab_tile_switch"
     ) { tile ->
         if (tile == null) {
-            // 2 Clean Photorealistic Tiles (ZERO bottom captions!)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1405,6 +1409,24 @@ private fun WorkshopCncCodesTab(
                         },
                         modifier = Modifier.weight(1f)
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HaasHubPhotoTile(
+                        title = stringResource(R.string.rev_app_name),
+                        imageRes = R.drawable.cnc_tile_revisor,
+                        isDarkTheme = isDark,
+                        onClick = {
+                            if (AppThemeState.hapticsEnabled) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            context.startActivity(Intent(context, RevisorMainActivity::class.java))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.weight(1f))
                 }
             }
         } else {
