@@ -432,12 +432,13 @@ fun HaasHubPhotoTile(
     @DrawableRes imageRes: Int,
     isDarkTheme: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aspectRatio: Float = 1.56f
 ) {
     val shape = RoundedCornerShape(15.dp)
     Box(
         modifier = modifier
-            .aspectRatio(1.56f)
+            .aspectRatio(aspectRatio)
             .shadow(
                 elevation = if (isDarkTheme) 6.dp else 5.dp,
                 shape = shape,
@@ -483,13 +484,13 @@ fun HaasHubPhotoTile(
     }
 }
 
-fun highlightGCode(raw: String): AnnotatedString = buildAnnotatedString {
-    val gColor = Color(0xFF67E8A5)
-    val mColor = Color(0xFF79B8FF)
-    val axisColor = Color(0xFFFFCA7A)
-    val commentColor = Color(0xFF8B98AB)
-    val baseColor = Color(0xFFEAF0F7)
-    val progColor = Color(0xFFD2A8FF)
+fun highlightGCode(raw: String, darkTheme: Boolean = true): AnnotatedString = buildAnnotatedString {
+    val gColor = if (darkTheme) Color(0xFF67E8A5) else Color(0xFF126644)
+    val mColor = if (darkTheme) Color(0xFF79B8FF) else Color(0xFF154C90)
+    val axisColor = if (darkTheme) Color(0xFFFFCA7A) else Color(0xFF865313)
+    val commentColor = if (darkTheme) Color(0xFF8B98AB) else Color(0xFF596578)
+    val baseColor = if (darkTheme) Color(0xFFEAF0F7) else Color(0xFF20252E)
+    val progColor = if (darkTheme) Color(0xFFD2A8FF) else Color(0xFF624080)
 
     val lines = raw.lines()
     lines.forEachIndexed { li, line ->

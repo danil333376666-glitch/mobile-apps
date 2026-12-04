@@ -20,23 +20,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".revisor.ui.RevisorMainActivity"
-            android:exported="false"
-            android:label="@string/rev_app_name"
-            android:theme="@style/Theme.RevizorModule"
-            android:windowSoftInputMode="adjustPan" />
-        <activity
-            android:name=".revisor.ui.RevisorProgramDetailActivity"
-            android:exported="false"
-            android:parentActivityName=".revisor.ui.RevisorMainActivity"
-            android:theme="@style/Theme.RevizorModule" />
-        <activity
-            android:name=".revisor.ui.RevisorDiffActivity"
-            android:exported="false"
-            android:parentActivityName=".revisor.ui.RevisorMainActivity"
-            android:theme="@style/Theme.RevizorModule" />
     </application>
 
 </manifest>

@@ -1,6 +1,5 @@
 package com.cnc.calculator.ui.screens
 
-import android.content.Intent
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -31,12 +30,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -57,10 +59,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -81,7 +82,6 @@ import com.cnc.calculator.model.WorkshopBottomTab
 import com.cnc.calculator.model.WorkshopModule
 import com.cnc.calculator.model.WorkshopModuleId
 import com.cnc.calculator.model.WorkshopRegistry
-import com.cnc.calculator.revisor.ui.RevisorMainActivity
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
@@ -289,6 +289,9 @@ fun WorkshopScreen(
                         WorkshopBottomTab.CNC -> {
                             WorkshopCncCodesTab(
                                 defaultBrandName = defaultCncBrandName,
+                                isDarkTheme = isDarkTheme,
+                                liquidGlassEnabled = liquidGlassEnabled,
+                                hapticsEnabled = hapticsEnabled,
                                 surfaceColor = surfaceColor,
                                 primaryText = primaryText,
                                 secondaryText = secondaryText,
@@ -399,14 +402,24 @@ fun WorkshopScreen(
                 .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
             LiquidGlassBottomBar(
+                tabs = WorkshopBottomTab.entries,
                 selectedTab = selectedTab,
                 isDarkTheme = isDarkTheme,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hapticsEnabled = hapticsEnabled,
-                onSelectTab = { tab ->
-                    selectedTab = tab
+                onSelectTab = { selectedTab = it },
+                title = { it.title }
+            ) { tab, tint, isSelected ->
+                when (tab) {
+                    WorkshopBottomTab.HOME -> HomePageIndicatorIcon(color = tint, modifier = Modifier.size(21.dp))
+                    WorkshopBottomTab.REFERENCE -> BookReferenceIcon(color = tint, modifier = Modifier.size(21.dp))
+                    WorkshopBottomTab.CNC -> CncMachineNavIcon(color = tint, modifier = Modifier.size(21.dp))
+                    WorkshopBottomTab.FAVORITES -> {
+                        if (isSelected) StarFilledIcon(color = tint, modifier = Modifier.size(21.dp))
+                        else StarOutlineIcon(color = tint, modifier = Modifier.size(21.dp))
+                    }
                 }
-            )
+            }
         }
 
         // Slide-over Module Detail Screen
@@ -472,16 +485,18 @@ fun WorkshopScreen(
 }
 
 @Composable
-private fun LiquidGlassBottomBar(
-    selectedTab: WorkshopBottomTab,
+internal fun <T> LiquidGlassBottomBar(
+    tabs: List<T>,
+    selectedTab: T,
     isDarkTheme: Boolean,
     liquidGlassEnabled: Boolean,
     hapticsEnabled: Boolean,
-    onSelectTab: (WorkshopBottomTab) -> Unit,
-    modifier: Modifier = Modifier
+    onSelectTab: (T) -> Unit,
+    title: (T) -> String,
+    modifier: Modifier = Modifier,
+    icon: @Composable (T, Color, Boolean) -> Unit
 ) {
     val view = LocalView.current
-    val tabs = WorkshopBottomTab.entries
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val dockShape = RoundedCornerShape(24.dp)
 
@@ -604,7 +619,7 @@ private fun LiquidGlassBottomBar(
         }
 
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().selectableGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEach { tab ->
@@ -640,7 +655,9 @@ private fun LiquidGlassBottomBar(
                             scaleY = pressScale
                         }
                         .clip(pillShape)
-                        .clickable(
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
                             interactionSource = interaction,
                             indication = null,
                             onClick = {
@@ -651,18 +668,10 @@ private fun LiquidGlassBottomBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    when (tab) {
-                        WorkshopBottomTab.HOME -> HomePageIndicatorIcon(color = tint, modifier = Modifier.size(21.dp))
-                        WorkshopBottomTab.REFERENCE -> BookReferenceIcon(color = tint, modifier = Modifier.size(21.dp))
-                        WorkshopBottomTab.CNC -> CncMachineNavIcon(color = tint, modifier = Modifier.size(21.dp))
-                        WorkshopBottomTab.FAVORITES -> {
-                            if (isSelected) StarFilledIcon(color = tint, modifier = Modifier.size(21.dp))
-                            else StarOutlineIcon(color = tint, modifier = Modifier.size(21.dp))
-                        }
-                    }
+                    icon(tab, tint, isSelected)
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = tab.title,
+                        text = title(tab),
                         fontSize = 10.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = tint,
@@ -1329,29 +1338,32 @@ private fun WorkshopReferenceTab(
     }
 }
 
-private enum class CncHubTile(val title: String, val isMCodes: Boolean) {
-    G_CODES("G-коды", false),
-    M_CODES("M-коды", true)
+private enum class CncHubTile(val title: String) {
+    G_CODES("G-коды"),
+    M_CODES("M-коды"),
+    PROGRAMS("Программы")
 }
 
 @Composable
 private fun WorkshopCncCodesTab(
     defaultBrandName: String,
+    isDarkTheme: Boolean,
+    liquidGlassEnabled: Boolean,
+    hapticsEnabled: Boolean,
     surfaceColor: Color,
     primaryText: Color,
     secondaryText: Color,
     dividerColor: Color,
     onInnerOpenChange: (Boolean) -> Unit
 ) {
-    val isDark = AppThemeState.isDark
+    val isDark = isDarkTheme
     val accentId = AppThemeState.accentColorId
     val palette = remember(isDark, accentId) { workshopPalette(isDark) }
-    val context = LocalContext.current
     val view = LocalView.current
     val clipboard = LocalClipboardManager.current
     val toastController = LocalClipboardPopupController.current
 
-    var activeTile by remember { mutableStateOf<CncHubTile?>(null) }
+    var activeTile by rememberSaveable { mutableStateOf<CncHubTile?>(null) }
     var brand by remember(defaultBrandName) {
         mutableStateOf(CncControllersDatabase.brandByNameOrDefault(defaultBrandName))
     }
@@ -1410,27 +1422,37 @@ private fun WorkshopCncCodesTab(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(
+                HaasHubPhotoTile(
+                    title = CncHubTile.PROGRAMS.title,
+                    imageRes = R.drawable.cnc_tile_programs,
+                    isDarkTheme = isDark,
+                    onClick = {
+                        if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        activeTile = CncHubTile.PROGRAMS
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HaasHubPhotoTile(
-                        title = stringResource(R.string.rev_app_name),
-                        imageRes = R.drawable.cnc_tile_revisor,
-                        isDarkTheme = isDark,
-                        onClick = {
-                            if (AppThemeState.hapticsEnabled) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            }
-                            context.startActivity(Intent(context, RevisorMainActivity::class.java))
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.weight(1f))
-                }
+                    aspectRatio = 2.15f
+                )
+            }
+        } else if (tile == CncHubTile.PROGRAMS) {
+            MaterialTheme(
+                colorScheme = MaterialTheme.colorScheme.copy(
+                    secondaryContainer = palette.accentSoft,
+                    onSecondaryContainer = palette.textPrimary,
+                    surfaceContainerHigh = palette.card,
+                    surfaceVariant = palette.cardAlt,
+                    onSurfaceVariant = palette.textSecondary
+                )
+            ) {
+                CncProgramLibraryScreen(
+                    palette = palette,
+                    liquidGlassEnabled = liquidGlassEnabled,
+                    hapticsEnabled = hapticsEnabled,
+                    onBack = { activeTile = null }
+                )
             }
         } else {
-            val showMCodes = tile.isMCodes
+            val showMCodes = tile == CncHubTile.M_CODES
             val items: List<CncCodeItem> = remember(brand, showMCodes) {
                 if (showMCodes) CncControllersDatabase.mCodesFor(brand)
                 else CncControllersDatabase.gCodesFor(brand)
