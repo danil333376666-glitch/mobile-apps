@@ -5,6 +5,10 @@ import com.cnc.calculator.data.CncControllersDatabase
 import com.cnc.calculator.data.WorkshopReferenceData
 import com.cnc.calculator.data.HaasDatabase
 import com.cnc.calculator.data.MaterialsDatabase
+import com.cnc.calculator.data.SavedCurrencyRates
+import com.cnc.calculator.data.parseCurrencyRates
+import com.cnc.calculator.ui.screens.referenceFraction
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -73,9 +77,10 @@ class WorkshopEnginesTest {
     }
 
     @Test fun quickCalcMassAndMaterialsChecks() {
-        assertEquals(12, QuickCalcMode.entries.size)
+        assertEquals(16, QuickCalcMode.entries.size)
         assertEquals(40, WeightBadgeTier.entries.size)
-        assertEquals(WeightBadgeTier.FEATHER, WeightBadgeTier.forWeightKg(0.005))
+        assertEquals(WeightBadgeTier.FEATHER, WeightBadgeTier.forWeightKg(0.004999))
+        assertEquals(WeightBadgeTier.WASHER, WeightBadgeTier.forWeightKg(0.005))
         assertEquals(WeightBadgeTier.DUMBBELL, WeightBadgeTier.forWeightKg(4.0))
         assertEquals(WeightBadgeTier.SEDAN_CAR, WeightBadgeTier.forWeightKg(1500.0))
         assertTrue(MaterialsDatabase.allMaterials.size >= 100)
@@ -101,4 +106,67 @@ class WorkshopEnginesTest {
         assertEquals(-9.0, m6.upperDevUm, 0.01)
         assertEquals(-41.0, m6.lowerDevUm, 0.01)
     }
+    @Test fun triangleAcceptsAllThreeSetsOfInputsAndRejectsDegenerateCases() {
+        val triangle = QuickCalcEngine.triangleFromSides(3.0, 4.0, 5.0)!!
+        assertEquals(6.0, triangle.area, 1e-10)
+        assertEquals(12.0, triangle.perimeter, 1e-10)
+        assertEquals(90.0, triangle.gamma, 1e-10)
+        assertEquals(5.0, QuickCalcEngine.triangleFromIncludedAngle(3.0, 4.0, 90.0)!!.c, 1e-10)
+        assertEquals(4.0, QuickCalcEngine.triangleFromSideAndAngles(3.0, triangle.alpha, triangle.beta)!!.b, 1e-10)
+        assertNull(QuickCalcEngine.triangleFromSides(1.0, 2.0, 3.0))
+        assertNull(QuickCalcEngine.triangleFromSideAndAngles(3.0, 100.0, 80.0))
+    }
+
+    @Test fun additionalQuickCalculationsRejectInvalidInputs() {
+        assertEquals(Math.PI * 50 * 1200 / 1000, QuickCalcEngine.cuttingSpeed(50.0, 1200.0)!!, 1e-10)
+        assertEquals(240.0, QuickCalcEngine.convertFeed(0.2, 1200.0, true)!!, 1e-10)
+        assertEquals(0.2, QuickCalcEngine.convertFeed(240.0, 1200.0, false)!!, 1e-10)
+        assertEquals(-0.036, QuickCalcEngine.thermalExpansion(100.0, 12.0, -30.0)!!, 1e-10)
+        assertEquals(4.5, QuickCalcEngine.threadLead(1.5, 3)!!, 1e-10)
+        assertNull(QuickCalcEngine.convertFeed(240.0, 0.0, false))
+        assertNull(QuickCalcEngine.threadLead(1.5, 0))
+        assertNull(QuickCalcEngine.calcCuttingPower(50.0, 180.0, 2.0, 0.2, efficiency = 0.0))
+    }
+
+    @Test fun thinWallMassUsesSectionAreaWithoutSubtractingLargeRoundedSquares() {
+        val mass = MassEngine.calculate(StockProfile.ROUND_TUBE, 7.85, 100.0, 1e-15, 0.0, 1000.0, 1)!!
+        assertEquals(Math.PI * 100.0 * 1e-15 * 7.85 / 1000.0, mass.totalWeightKg, 1e-26)
+        assertNull(MassEngine.calculate(StockProfile.ROUND_BAR, 7.85, Double.MAX_VALUE, 0.0, 0.0, 1000.0, 1))
+    }
+
+    @Test fun expandedMaterialsHaveUniqueIdsAndSearchHandlesGradeFormatting() {
+        val all = MaterialsDatabase.allMaterials
+        assertTrue(all.size >= 134)
+        assertEquals(all.size, all.map { it.id }.distinct().size)
+        assertTrue(MaterialsDatabase.search("12X18H10T").any { it.id == "12x18n10t" })
+        assertEquals("16mncr5", MaterialsDatabase.search("16 MnCr-5").first().id)
+        assertEquals(2.71, MaterialsDatabase.findById("aa6082").densityGcm3, 0.0)
+    }
+
+    @Test fun referenceSeparatesTopLevelFractionsWithoutChangingExpressionGrouping() {
+        assertEquals(Triple("n =", "1000 × Vc", "π × D"), referenceFraction("n = (1000 × Vc) ÷ (π × D)"))
+        assertEquals(Triple("h_конуса =", "D", "2 × tg(α ÷ 2)"), referenceFraction("h_конуса = D ÷ (2 × tg(α ÷ 2))"))
+        assertNull(referenceFraction("h = R − √(R² − (L ÷ 2)²)"))
+        assertNull(referenceFraction("Rz ≈ (f² ÷ (8 × R)) × 1000"))
+    }
+
+    @Test fun officialCurrencySnapshotUsesNominalAndDateForCrossRates() {
+        val rows = listOf("USD" to "90,00", "EUR" to "100,00", "CNY" to "12,50", "GBP" to "115,00",
+            "KZT" to "20,00", "BYN" to "28,00", "TRY" to "2,50", "AED" to "24,00")
+        val xml = rows.joinToString("", prefix = "<ValCurs Date=\"04.12.2026\">", postfix = "</ValCurs>") { (code, value) ->
+            val nominal = if (code == "KZT") 100 else 1
+            "<Valute><CharCode>$code</CharCode><Nominal>$nominal</Nominal><Value>$value</Value></Valute>"
+        }
+        val rates = parseCurrencyRates(xml)
+        assertEquals(LocalDate.of(2026, 12, 4), rates.date)
+        assertEquals(20.0, rates.convert(100.0, "kzt", "rub")!!, 1e-10)
+        assertEquals(9.0, rates.convert(10.0, "usd", "eur")!!, 1e-10)
+        assertNull(rates.convert(10.0, "xxx", "rub"))
+        assertTrue(SavedCurrencyRates(rates, 100L).isRecent(200L))
+        assertFalse(SavedCurrencyRates(rates, 100L).isRecent(3_600_100L))
+        assertThrows(IllegalArgumentException::class.java) {
+            parseCurrencyRates("<!DOCTYPE ValCurs []>$xml")
+        }
+    }
+
 }

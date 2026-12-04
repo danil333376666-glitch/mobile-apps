@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +43,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cnc.calculator.data.CurrencyRateRepository
+import com.cnc.calculator.data.SavedCurrencyRates
 import com.cnc.calculator.logic.ConverterLogic
 import com.cnc.calculator.logic.MathEvaluator
 import com.cnc.calculator.logic.ToolsMathEngine
@@ -54,6 +58,7 @@ import java.time.LocalDate
 import java.time.Period
 import java.time.temporal.ChronoUnit
 import kotlin.math.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -162,11 +167,50 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
     var botIdx by rememberSaveable(toolId) { mutableIntStateOf(1.coerceAtMost(units.lastIndex)) }
     var inputStr by rememberSaveable(toolId) { mutableStateOf("1") }
 
+    val isCurrency = toolId == ToolId.FIN_CURRENCY
+    val context = LocalContext.current
+    val repository = remember(context, isCurrency) {
+        if (isCurrency) CurrencyRateRepository(context.applicationContext) else null
+    }
+    var rateRefresh by remember { mutableIntStateOf(0) }
+    var savedRates by remember { mutableStateOf<SavedCurrencyRates?>(null) }
+    var loadingRates by remember { mutableStateOf(isCurrency) }
+    var rateError by remember { mutableStateOf(false) }
+    LaunchedEffect(repository, rateRefresh) {
+        if (repository == null) return@LaunchedEffect
+        loadingRates = true
+        rateError = false
+        val cached = withContext(Dispatchers.IO) { repository.readCache() }
+        savedRates = cached
+        if (rateRefresh > 0 || cached?.isRecent(System.currentTimeMillis()) != true) {
+            try {
+                savedRates = withContext(Dispatchers.IO) { repository.refresh() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                rateError = true
+            }
+        }
+        loadingRates = false
+    }
+
     val fromUnit = units[topIdx.coerceIn(units.indices)]
     val toUnit = units[botIdx.coerceIn(units.indices)]
-    val numericVal = parseD(inputStr)
-    val converted = ToolsMathEngine.convertExtended(toolId, numericVal, fromUnit, toUnit)
-    val convertedStr = if (converted.isFinite()) MathEvaluator.formatNumber(converted, maxFractionDigits = 6) else ""
+    val amount = if (isCurrency) inputStr.filterNot(Char::isWhitespace).replace(',', '.')
+        .toDoubleOrNull()?.takeIf(Double::isFinite) else parseD(inputStr)
+    val converted = when {
+        amount == null -> null
+        !isCurrency -> ToolsMathEngine.convertExtended(toolId, amount, fromUnit, toUnit)
+        fromUnit.id == toUnit.id -> amount
+        else -> savedRates?.rates?.convert(amount, fromUnit.id, toUnit.id)
+    }
+    val convertedStr = converted?.takeIf(Double::isFinite)?.let { MathEvaluator.formatNumber(it, maxFractionDigits = 6) }.orEmpty()
+    val result = when {
+        convertedStr.isNotEmpty() -> "$convertedStr ${toUnit.symbol}"
+        isCurrency && amount != null && loadingRates -> "Загружаем официальный курс…"
+        isCurrency && amount != null && savedRates == null -> "Курс пока недоступен"
+        else -> "Проверьте значение"
+    }
 
     ToolUnitSelectorCard(
         label = "Из",
@@ -228,18 +272,27 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
 
     ToolResultCard(
         rows = listOf(
-            "Результат (${toUnit.symbol})" to if (convertedStr.isEmpty()) "Проверьте значение" else "$convertedStr ${toUnit.symbol}"
+            "Результат (${toUnit.symbol})" to result
         ),
         copyValues = listOf(convertedStr)
     )
 
-    if (toolId == ToolId.FIN_CURRENCY) {
+    if (isCurrency) {
+        val date = savedRates?.rates?.date?.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
         Text(
-            text = "Примечание: используются базовые справочные курсы (офлайн).",
+            text = when {
+                rateError && date != null -> "Нет обновления. Сохранённый курс Банка России на $date"
+                rateError -> "Не удалось получить курс Банка России"
+                loadingRates && date != null -> "Обновляем курс. Показаны данные на $date"
+                loadingRates -> "Загружаем данные Банка России"
+                date != null -> "Официальный курс Банка России на $date"
+                else -> "Курс Банка России пока недоступен"
+            },
             fontSize = 12.sp,
-            color = TextMuted,
+            color = TextSecondary,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
+        TextButton(onClick = { rateRefresh++ }, enabled = !loadingRates) { Text("Обновить курс") }
     }
 }
 

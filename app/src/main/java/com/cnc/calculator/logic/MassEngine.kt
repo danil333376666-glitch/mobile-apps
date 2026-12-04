@@ -101,8 +101,7 @@ object MassEngine {
             StockProfile.ROUND_BAR -> PI * dimA * dimA / 4.0
             StockProfile.ROUND_TUBE -> {
                 if (!dimB.isFinite() || dimB <= 0.0 || dimB * 2.0 >= dimA) return null
-                val innerD = dimA - 2.0 * dimB
-                PI * (dimA * dimA - innerD * innerD) / 4.0
+                PI * (dimA - dimB) * dimB
             }
             StockProfile.RECTANGLE -> {
                 if (!dimB.isFinite() || dimB <= 0.0) return null
@@ -114,14 +113,15 @@ object MassEngine {
                 if (!dimB.isFinite() || dimB <= 0.0) return null
                 if (!dimC.isFinite() || dimC <= 0.0) return null
                 if (dimC * 2.0 >= dimA || dimC * 2.0 >= dimB) return null
-                (dimA * dimB) - ((dimA - 2.0 * dimC) * (dimB - 2.0 * dimC))
+                2.0 * dimC * (dimA - dimC) + 2.0 * dimC * (dimB - dimC)
             }
         }
 
-        val volumeCm3 = (areaMm2 * lengthMm) / 1000.0
-        val singleKg = (volumeCm3 * densityGcm3) / 1000.0
+        val volumeCm3 = (areaMm2 / 1000.0) * lengthMm
+        val singleKg = volumeCm3 * (densityGcm3 / 1000.0)
         val totalKg = singleKg * quantity
-        val perMeterKg = (areaMm2 * 1000.0 / 1000.0) * densityGcm3 / 1000.0
+        val perMeterKg = areaMm2 * (densityGcm3 / 1000.0)
+        if (!volumeCm3.isFinite() || !totalKg.isFinite() || !perMeterKg.isFinite() || totalKg <= 0.0) return null
 
         return MassCalculationResult(
             singleVolumeCm3 = volumeCm3,

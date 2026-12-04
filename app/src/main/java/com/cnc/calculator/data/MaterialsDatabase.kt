@@ -1880,11 +1880,40 @@ object MaterialsDatabase {
             historyAndInfo = "Эбонит (сильно вулканизированный серой каучук) — классический электроизолятор и химически стойкий материал. Легко обрабатывается резанием, полируется до глубокого чёрного блеска и используется для изоляторов, рукояток, мундштуков и прокладок."
         )
 
-    )
+    ) + additionalWorkshopMaterials
 
-    fun materialsInGroup(group: MaterialGroupId): List<MaterialInfo> =
-        allMaterials.filter { it.group == group }
+    private val byGroup by lazy { allMaterials.groupBy { it.group } }
+    private val byId by lazy { allMaterials.associateBy { it.id } }
+    private val searchIndex by lazy {
+        allMaterials.associateWith {
+            listOf(it.id, it.name, it.analogs, it.group.title).map(::materialSearchKey)
+        }
+    }
 
-    fun findById(id: String): MaterialInfo =
-        allMaterials.firstOrNull { it.id == id } ?: allMaterials.first()
+    fun materialsInGroup(group: MaterialGroupId): List<MaterialInfo> = byGroup[group].orEmpty()
+
+    fun findById(id: String): MaterialInfo = byId[id] ?: allMaterials.first()
+
+    fun search(query: String): List<MaterialInfo> {
+        val key = materialSearchKey(query)
+        if (key.isEmpty()) return emptyList()
+        return searchIndex.entries.mapNotNull { (material, fields) ->
+            val rank = when {
+                fields.take(2).any { it == key } -> 0
+                fields.take(3).any { it.startsWith(key) } -> 1
+                fields.any { key in it } -> 2
+                else -> return@mapNotNull null
+            }
+            rank to material
+        }.sortedBy { it.first }.map { it.second }
+    }
+
+    private fun materialSearchKey(text: String): String =
+        text.lowercase().filter(Char::isLetterOrDigit).map {
+            when (it) {
+                'а' -> 'a'; 'в' -> 'b'; 'с' -> 'c'; 'е', 'ё' -> 'e'; 'н' -> 'h'; 'к' -> 'k'
+                'м' -> 'm'; 'о' -> 'o'; 'р' -> 'p'; 'т' -> 't'; 'х' -> 'x'; 'у' -> 'y'
+                else -> it
+            }
+        }.joinToString("")
 }

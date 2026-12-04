@@ -27,8 +27,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -36,14 +34,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,8 +70,6 @@ import com.cnc.calculator.R
 import com.cnc.calculator.data.CncCodeItem
 import com.cnc.calculator.data.CncControllerBrand
 import com.cnc.calculator.data.CncControllersDatabase
-import com.cnc.calculator.data.ReferenceCategory
-import com.cnc.calculator.data.WorkshopReferenceData
 import com.cnc.calculator.model.WorkshopBottomTab
 import com.cnc.calculator.model.WorkshopModule
 import com.cnc.calculator.model.WorkshopModuleId
@@ -85,7 +77,6 @@ import com.cnc.calculator.model.WorkshopRegistry
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -279,10 +270,6 @@ fun WorkshopScreen(
                         WorkshopBottomTab.REFERENCE -> {
                             WorkshopReferenceTab(
                                 isDarkTheme = isDarkTheme,
-                                surfaceColor = surfaceColor,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText,
-                                dividerColor = dividerColor,
                                 modifier = referenceContentModifier
                             )
                         }
@@ -1108,234 +1095,6 @@ private fun WorkshopPhotoTile(
                 .align(Alignment.BottomStart)
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WorkshopReferenceTab(
-    isDarkTheme: Boolean,
-    surfaceColor: Color,
-    primaryText: Color,
-    secondaryText: Color,
-    dividerColor: Color,
-    modifier: Modifier
-) {
-    val accentId = AppThemeState.accentColorId
-    val palette = remember(isDarkTheme, accentId) { workshopPalette(isDarkTheme) }
-
-    val categories = ReferenceCategory.entries
-    val tabCategories = remember { categories.filterNot { it == ReferenceCategory.SHOP_PRACTICE } }
-    val pagerState = rememberPagerState { tabCategories.size }
-    val scope = rememberCoroutineScope()
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val q = searchQuery.trim().lowercase()
-    val grouped = remember(q) {
-        WorkshopReferenceData.items.filter { item ->
-            q.isEmpty() ||
-                item.title.lowercase().contains(q) ||
-                item.formula.lowercase().contains(q) ||
-                item.plainExplanation.lowercase().contains(q) ||
-                item.example.lowercase().contains(q) ||
-                item.category.title.lowercase().contains(q)
-        }.groupBy { it.category }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Instant Search Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(surfaceColor)
-                .border(1.dp, dividerColor, RoundedCornerShape(13.dp))
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BasicTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                textStyle = TextStyle(color = primaryText, fontSize = 14.sp),
-                cursorBrush = SolidColor(palette.accent),
-                modifier = Modifier.weight(1f).clearFocusOnKeyboardDismiss(),
-                decorationBox = { inner ->
-                    if (searchQuery.isEmpty()) {
-                        Text("Поиск формул (обороты, фаска, сверло, ISO, СОЖ...)", color = secondaryText.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    inner()
-                }
-            )
-            if (searchQuery.isNotEmpty()) {
-                Text("✕", fontSize = 15.sp, color = secondaryText, modifier = Modifier.clip(CircleShape).clickable { searchQuery = "" }.padding(4.dp))
-            }
-        }
-
-        val selectedTabIndex = pagerState.currentPage.coerceIn(tabCategories.indices)
-        SecondaryScrollableTabRow(
-            selectedTabIndex = selectedTabIndex,
-            containerColor = Color.Transparent,
-            contentColor = palette.accent,
-            edgePadding = 0.dp,
-            indicator = {
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(selectedTabIndex),
-                    color = palette.accent
-                )
-            },
-            divider = { HorizontalDivider(color = dividerColor) }
-        ) {
-            tabCategories.forEachIndexed { index, category ->
-                Tab(
-                    selected = selectedTabIndex == index,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                    text = { Text(category.shortTitle, maxLines = 1) },
-                    selectedContentColor = palette.accent,
-                    unselectedContentColor = secondaryText
-                )
-            }
-        }
-
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) { page ->
-            val category = tabCategories[page]
-            val sections = remember(category, grouped) {
-                val visibleCategories = if (category == ReferenceCategory.ALL) categories else listOf(category)
-                visibleCategories.mapNotNull { section -> grouped[section]?.let { section to it } }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                if (sections.isEmpty()) {
-                    WsCard(palette) {
-                        Text("По запросу «$searchQuery» ничего не найдено.", fontSize = 14.sp, color = secondaryText)
-                    }
-                } else {
-                    sections.forEach { (section, catItems) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp, start = 4.dp, end = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = section.title,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accent
-                            )
-                            Text(
-                                text = "${catItems.size}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = secondaryText
-                            )
-                        }
-
-                        catItems.forEach { item ->
-                            val isOpen = expandedId == item.id
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(surfaceColor)
-                                    .border(1.dp, if (isOpen) palette.accent.copy(alpha = 0.55f) else dividerColor, RoundedCornerShape(15.dp))
-                                    .clickable { expandedId = if (isOpen) null else item.id }
-                                    .padding(horizontal = 13.dp, vertical = 11.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = item.title,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = primaryText,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                    )
-                                    Text(if (isOpen) "▴" else "▾", fontSize = 14.sp, color = secondaryText)
-                                }
-
-                                // Highlighted formula box always visible for instant scanning at the machine!
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.accentSoft)
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        text = item.formula,
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.accent
-                                    )
-                                }
-
-                                AnimatedVisibility(visible = isOpen) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = item.plainExplanation,
-                                            fontSize = 13.2.sp,
-                                            lineHeight = 19.sp,
-                                            color = primaryText
-                                        )
-                                        if (item.example.isNotEmpty()) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(palette.cardAlt)
-                                                    .padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Text("Пример из практики:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.blue)
-                                                Text(item.example, fontSize = 12.8.sp, lineHeight = 18.sp, color = primaryText)
-                                            }
-                                        }
-                                        if (item.tip.isNotEmpty()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(palette.orange.copy(alpha = 0.13f))
-                                                    .padding(9.dp)
-                                            ) {
-                                                Text("Совет цеха: ${item.tip}", fontSize = 12.2.sp, lineHeight = 17.5.sp, color = palette.orange, fontWeight = FontWeight.Medium)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

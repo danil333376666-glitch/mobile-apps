@@ -169,15 +169,15 @@ object ToolsMathEngine {
             UnitDef("oz", "Унции", "oz", 0.028349523125)
         )
         ToolId.FIN_CURRENCY -> listOf(
-            UnitDef("rub", "Российский рубль", "₽", 1.0),
-            UnitDef("usd", "Доллар США", "$", 92.0),
-            UnitDef("eur", "Евро", "€", 99.0),
-            UnitDef("cny", "Китайский юань", "¥", 12.7),
-            UnitDef("gbp", "Фунт стерлингов", "£", 116.0),
-            UnitDef("kzt", "Казахстанский тенге", "₸", 0.19),
-            UnitDef("byn", "Белорусский рубль", "Br", 28.5),
-            UnitDef("try", "Турецкая лира", "₺", 2.7),
-            UnitDef("aed", "Дирхам ОАЭ", "AED", 25.0)
+            UnitDef("rub", "Российский рубль", "₽", Double.NaN),
+            UnitDef("usd", "Доллар США", "$", Double.NaN),
+            UnitDef("eur", "Евро", "€", Double.NaN),
+            UnitDef("cny", "Китайский юань", "¥", Double.NaN),
+            UnitDef("gbp", "Фунт стерлингов", "£", Double.NaN),
+            UnitDef("kzt", "Казахстанский тенге", "₸", Double.NaN),
+            UnitDef("byn", "Белорусский рубль", "Br", Double.NaN),
+            UnitDef("try", "Турецкая лира", "₺", Double.NaN),
+            UnitDef("aed", "Дирхам ОАЭ", "AED", Double.NaN)
         )
         else -> null
     }
