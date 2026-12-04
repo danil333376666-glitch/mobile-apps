@@ -11,16 +11,12 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +50,6 @@ internal fun CncProgramsPage(
     palette: WorkshopPalette,
     busy: Boolean,
     bottom: Dp,
-    onMachine: (Int) -> Unit,
     onImport: () -> Unit,
     onDemo: () -> Unit,
     onOpen: (LibraryProgram) -> Unit,
@@ -84,34 +79,6 @@ internal fun CncProgramsPage(
     }.value
 
     Column(Modifier.fillMaxSize()) {
-        val machineNames = state.machineNames
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = CncLibraryGutter, vertical = 4.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            machineNames.forEachIndexed { index, name ->
-                val selected = machine == index + 1
-                val shape = RoundedCornerShape(14.dp)
-                Column(
-                    Modifier.weight(1f).clip(shape).background(if (selected) palette.accentSoft else palette.card)
-                        .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.accent else palette.border, shape)
-                        .selectable(selected = selected, role = Role.Tab) { onMachine(index + 1) }
-                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        LibraryIcon(if (selected) R.drawable.ic_program_selected else R.drawable.rev_ic_folder,
-                            null, if (selected) palette.accent else palette.textSecondary, Modifier.size(16.dp))
-                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.textPrimary,
-                            fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-                    }
-                    val count = state.reports[index]?.programs?.size
-                    Text(if (count == null) "Копия не загружена" else "Программ: $count",
-                        fontSize = 11.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-
         if (report != null) {
             TabRow(
                 selectedTabIndex = filter.ordinal,
@@ -135,29 +102,32 @@ internal fun CncProgramsPage(
                     }
                 }
             }
-            LibrarySearch(query, {
-                query = it
-                listState.requestScrollToItem(0)
-            }, "Номер O, чертёж или название", palette,
-                Modifier.padding(horizontal = CncLibraryGutter, vertical = 6.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = CncLibraryGutter, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LibrarySearch(query, {
+                    query = it
+                    listState.requestScrollToItem(0)
+                }, "Номер O, чертёж или название", palette, Modifier.weight(1f))
+                if (filter != ProgramFilter.SETUPS) {
+                    TextButton(onClick = {
+                        descending = !descending
+                        listState.requestScrollToItem(0)
+                    }) { Text(if (descending) "O ↓" else "O ↑") }
+                }
+            }
         }
 
         key(machine, filter) {
             LibraryList(bottom, palette, listState) {
-                item {
-                    WsCard(palette) {
-                        LibraryTitle(report?.fileName ?: "Импорт со стойки", palette)
-                        if (report == null) {
-                            LibraryNote("Выберите резервную копию .nc для станка «${state.machineNames[machine - 1]}».", palette)
-                        } else {
-                            val capacity = if (machine == 1) " · лимит ${state.programLimit}" else ""
-                            LibraryNote("Программ в файле: ${report.programs.size}$capacity", palette)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(enabled = !busy, onClick = onImport) {
-                                Text(if (report == null) "Открыть файл" else "Заменить копию")
-                            }
-                            if (report == null) {
+                if (report == null) {
+                    item {
+                        WsCard(palette) {
+                            LibraryTitle("Импорт со стойки", palette)
+                            LibraryNote("Выберите резервную копию для станка «${state.machineNames[machine - 1]}».", palette)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(enabled = !busy, onClick = onImport) { Text("Открыть файл") }
                                 TextButton(enabled = !busy, onClick = onDemo) { Text("Демо") }
                             }
                         }
@@ -166,7 +136,7 @@ internal fun CncProgramsPage(
                 if (report != null && filter == ProgramFilter.SETUPS) {
                     val groups = setups
                     val visible = groups?.filter { group ->
-                        query.isBlank() || group.stages.any { it.program.librarySearchRank(query) != null }
+                        query.isBlank() || group.stages.any { it.librarySearchRank(query) != null }
                     }
                     if (visible == null) {
                         item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -181,36 +151,15 @@ internal fun CncProgramsPage(
                             WsCard(palette) {
                                 LibraryTitle(group.title, palette)
                                 LibraryNote(if (group.confirmedByLabels) group.reason else "Возможная связь · ${group.reason}", palette)
-                                group.stages.forEach { stage ->
-                                    TextButton(onClick = { onOpen(LibraryProgram(machine, stage.program)) }) {
-                                        Column(Modifier.fillMaxWidth()) {
-                                            Text("${stage.program.programId} · ${stage.program.displayTitle}")
-                                            LibraryNote(listOfNotNull(
-                                                stage.operation?.let { "Операция $it" },
-                                                stage.offsets.takeIf { it.isNotEmpty() }?.joinToString()
-                                            ).joinToString(" · ").ifBlank { "Порядок не указан" }, palette)
-                                        }
+                                group.stages.forEach { program ->
+                                    TextButton(onClick = { onOpen(LibraryProgram(machine, program)) }) {
+                                        Text("${program.programId} · ${program.displayTitle}")
                                     }
                                 }
                             }
                         }
                     }
                 } else if (report != null) {
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LibraryNote("Показано ${programs.size} из ${report.programs.size}", palette)
-                            TextButton(onClick = {
-                                descending = !descending
-                                listState.requestScrollToItem(0)
-                            }) {
-                                Text(if (descending) "Номер O ↓" else "Номер O ↑")
-                            }
-                        }
-                    }
                     if (programs.isEmpty()) {
                         item {
                             val text = if (filter == ProgramFilter.FAVORITES && query.isBlank()) {
@@ -238,7 +187,8 @@ internal fun CncProgramsPage(
 
 private enum class AuditFilter(val label: String, vararg val categories: AuditFinding.Category) {
     ALL("Все"),
-    EMPTY("Пустые / M30", AuditFinding.Category.EMPTY_OR_STUB),
+    EMPTY("Пустые / заглушки", AuditFinding.Category.EMPTY_OR_STUB),
+    TAIL("Код после M30/M02", AuditFinding.Category.TRAILING_CODE),
     DUPLICATES("Дубли", AuditFinding.Category.EXACT_CODE_DUP, AuditFinding.Category.SAME_PART_DUP),
     HIDDEN("Скрытые", AuditFinding.Category.TYPO_OR_GEOMETRY_DUP),
     FALSE_MATCH("Ложные дубли", AuditFinding.Category.FALSE_DUP_WARNING),
@@ -262,21 +212,27 @@ internal fun CncAuditPage(
 ) {
     val report = state.reports[machine - 1]
     var filter by rememberSaveable { mutableStateOf(AuditFilter.ALL) }
-    val findings = remember(report, filter) { report?.findings.orEmpty().filter(filter::accepts) }
+    val categories = remember(report) {
+        AuditFilter.entries.associateWith { option -> report?.findings.orEmpty().filter(option::accepts) }
+    }
+    val counts = remember(categories) {
+        categories.mapValues { (_, findings) -> findings.flatMap { it.programs }.distinct().size }
+    }
+    val findings = categories.getValue(filter)
     val listState = rememberLazyListState()
     LibraryList(bottom, palette, listState) {
         item {
             WsCard(palette) {
                 LibraryTitle("Аудит · ${state.machineNames[machine - 1]}", palette)
                 if (report != null) {
-                    LibraryNote("${report.fileName} · находок: ${report.findings.size}", palette)
+                    LibraryNote("${report.fileName} · замечаний: ${report.findings.size} · счётчики по программам", palette)
                     Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AuditMetric("Пустые / M30", report.countEmptyOrStub, palette, Modifier.weight(1f))
-                        AuditMetric("Дубли", report.countExactDups + report.countPartDups, palette, Modifier.weight(1f))
+                        AuditMetric("Пустые / заглушки", counts.getValue(AuditFilter.EMPTY), palette, Modifier.weight(1f))
+                        AuditMetric("Дубли", counts.getValue(AuditFilter.DUPLICATES), palette, Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AuditMetric("Защита", report.countProtected, palette, Modifier.weight(1f))
-                        AuditMetric("Хвост за M30", report.countWithDeadTail, palette, Modifier.weight(1f))
+                        AuditMetric("Защита", counts.getValue(AuditFilter.PROTECTED), palette, Modifier.weight(1f))
+                        AuditMetric("После M30/M02", counts.getValue(AuditFilter.TAIL), palette, Modifier.weight(1f))
                     }
                 } else {
                     LibraryNote("Выберите резервную копию для проверки.", palette)
@@ -291,7 +247,7 @@ internal fun CncAuditPage(
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AuditFilter.entries.forEach { option ->
-                        val count = report.findings.count(option::accepts)
+                        val count = counts.getValue(option)
                         FilterChip(
                             selected = filter == option,
                             onClick = {
@@ -312,7 +268,8 @@ internal fun CncAuditPage(
             val tone = when (finding.category) {
                 AuditFinding.Category.EXACT_CODE_DUP, AuditFinding.Category.EMPTY_OR_STUB ->
                     MaterialTheme.colorScheme.error
-                AuditFinding.Category.SAME_PART_DUP, AuditFinding.Category.TYPO_OR_GEOMETRY_DUP -> palette.orange
+                AuditFinding.Category.SAME_PART_DUP, AuditFinding.Category.TYPO_OR_GEOMETRY_DUP,
+                AuditFinding.Category.TRAILING_CODE -> palette.orange
                 AuditFinding.Category.FALSE_DUP_WARNING, AuditFinding.Category.PROTECTED_INFO -> palette.blue
                 else -> palette.textSecondary
             }
@@ -481,7 +438,7 @@ internal fun CncComparePage(
                         entry.status == MachineComparison.Status.AMBIGUOUS_O ->
                             LibraryNote("Номер повторяется. Однозначную пару определить не удалось.", palette)
                         left != null && right != null ->
-                            LibraryNote("Открыть построчное сравнение", palette)
+                            LibraryNote("Схожесть рабочего кода: ${entry.similarity}% · открыть различия", palette)
                     }
                 }
             }
@@ -608,12 +565,7 @@ internal fun CncProgramRow(
                     fontWeight = FontWeight.Bold, color = palette.accent)
                 Text(program.displayTitle, color = palette.textPrimary, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val facts = buildList {
-                    if (program.operationTag.isNotEmpty()) add("Операция ${program.operationTag}")
-                    if (program.tools.isNotEmpty()) add(program.toolsSummary)
-                    add("Строк: ${program.totalLines}")
-                }
-                LibraryNote(facts.joinToString(" · "), palette)
+
             }
             IconButton(onClick = onFavorite, enabled = favoriteEnabled) {
                 LibraryIcon(

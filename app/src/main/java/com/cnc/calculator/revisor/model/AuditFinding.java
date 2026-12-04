@@ -7,6 +7,7 @@ public class AuditFinding {
 
     public enum Category {
         EMPTY_OR_STUB,
+        TRAILING_CODE,
         EXACT_CODE_DUP,
         SAME_PART_DUP,
         TYPO_OR_GEOMETRY_DUP,
@@ -33,6 +34,8 @@ public class AuditFinding {
         switch (category) {
             case EMPTY_OR_STUB:
                 return "ПУСТАЯ / ЗАГЛУШКА";
+            case TRAILING_CODE:
+                return "КОД ПОСЛЕ ЗАВЕРШЕНИЯ";
             case EXACT_CODE_DUP:
                 return "100% ДУБЛЬ КОДА";
             case SAME_PART_DUP:

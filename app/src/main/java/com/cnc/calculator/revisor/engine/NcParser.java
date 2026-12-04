@@ -174,7 +174,9 @@ public final class NcParser {
             if (!seenM30) {
                 if (!isEndLine) {
                     p.activeCodeLines++;
-                    canonicalBuilder.append(normalizeCodeLine(codeOnly)).append('\n');
+                    String canonicalLine = normalizeCodeLine(codeOnly);
+                    canonicalBuilder.append(canonicalLine).append('\n');
+                    if (!canonicalLine.isEmpty()) p.normalizedCodeLines.add(canonicalLine.replace(" ", ""));
                 }
                 Matcher tm = TOOL_PAT.matcher(codeOnly);
                 while (tm.find()) {

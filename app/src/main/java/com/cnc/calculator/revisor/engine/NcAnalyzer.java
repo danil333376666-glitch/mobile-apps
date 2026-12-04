@@ -25,9 +25,6 @@ public final class NcAnalyzer {
         for (CncProgram p : programs) {
             report.byId.put(p.programId, p);
             report.byNumber.put(p.programNumber, p);
-            if (p.tailCodeLines > 0 && !p.isStubBeforeM30) {
-                report.countWithDeadTail++;
-            }
         }
 
         // 1. Build call graph & mark protected programs (G65 P..., M98 P..., O9xxx, NEUDALAT, PROGREV)
@@ -88,8 +85,8 @@ public final class NcAnalyzer {
             } else if (p.isStubBeforeM30) {
                 AuditFinding f = new AuditFinding(
                         AuditFinding.Category.EMPTY_OR_STUB,
-                        p.programId + " — заглушена (M30 в самом начале)",
-                        "Сразу после шапки стоит M30, а " + p.tailCodeLines + " строк кода брошены ниже M30 и не выполняются.",
+                        p.programId + " — завершена до рабочего кода",
+                        "Программа завершается до рабочего кода. Строк после M30 или M02: " + p.tailCodeLines + ".",
                         -1
                 );
                 f.programs.add(p);
@@ -97,6 +94,19 @@ public final class NcAnalyzer {
                 report.findings.add(f);
                 report.countEmptyOrStub++;
             }
+        }
+
+        for (CncProgram p : programs) {
+            if (p.tailCodeLines <= 0 || p.isStubBeforeM30) continue;
+            AuditFinding finding = new AuditFinding(
+                    AuditFinding.Category.TRAILING_CODE,
+                    p.programId + " — код после завершения",
+                    "Строк после M30 или M02: " + p.tailCodeLines + ". Проверьте этот участок перед правкой программы.",
+                    -1
+            );
+            finding.programs.add(p);
+            report.findings.add(finding);
+            report.countWithDeadTail++;
         }
 
         // 3. Exact code duplicates (same normalized hash, non-empty)

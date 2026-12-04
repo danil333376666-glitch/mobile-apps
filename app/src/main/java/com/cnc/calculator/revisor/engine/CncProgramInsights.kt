@@ -10,7 +10,9 @@ internal data class CncCodeBlock(
     val text: String,
     val motion: CncMotion?,
     val toolRanges: List<IntRange>,
-    val codeRanges: List<IntRange>
+    val codeRanges: List<IntRange>,
+    val greenRanges: List<IntRange> = emptyList(),
+    val commentRanges: List<IntRange> = emptyList()
 )
 
 internal data class CncProgramInsights(
@@ -75,7 +77,15 @@ internal fun analyzeCncCode(text: String): CncProgramInsights {
         // Keep the original positions, including nested or multi-line comments.
         val code = StringBuilder(line.length)
         var semicolonComment = false
-        for (char in line) {
+        val comments = mutableListOf<IntRange>()
+        var commentStart = -1
+        for ((index, char) in line.withIndex()) {
+            val isComment = semicolonComment || commentDepth > 0 || char == '(' || char == ';'
+            if (isComment && commentStart < 0) commentStart = index
+            if (!isComment && commentStart >= 0) {
+                comments += commentStart until index
+                commentStart = -1
+            }
             when {
                 semicolonComment -> code.append(' ')
                 char == ';' && commentDepth == 0 -> { semicolonComment = true; code.append(' ') }
@@ -85,12 +95,13 @@ internal fun analyzeCncCode(text: String): CncProgramInsights {
                 else -> code.append(char)
             }
         }
+        if (commentStart >= 0) comments += commentStart until line.length
         val words = cncToken.findAll(code).toList()
         val gCodes = words.filter { it.value.startsWith('G', ignoreCase = true) }.map { canonicalCommand(it.value) }
         val mCodes = words.filter { it.value.startsWith('M', ignoreCase = true) }.map { canonicalCommand(it.value) }
         val end = mCodes.firstOrNull { it in endCodes }
         val explicit = gCodes.lastOrNull { it == "G0" || it in modalFeeds || it == "G80" }
-        val cycle = gCodes.any { (it.removePrefix("G").toIntOrNull() ?: -1) in 70..89 }
+        val cycle = gCodes.any(::isCycleCommand)
         if (explicit != null) {
             modalMotion = when (explicit) {
                 "G0" -> CncMotion.RAPID
@@ -102,8 +113,8 @@ internal fun analyzeCncCode(text: String): CncProgramInsights {
         val movementAxes = words.map { it.value.first().uppercaseChar() }.filter { it in motionAxes }
         val motion = when {
             gCodes.any { it in rapidCommands } -> CncMotion.RAPID
-            gCodes.any { it in feedCommands } -> CncMotion.FEED
-            cycle || gCodes.any { it in nonMotionCommands } -> null
+            cycle || gCodes.any { it in feedCommands } -> CncMotion.FEED
+            gCodes.any { it in nonMotionCommands } -> null
             movementAxes.isNotEmpty() -> modalMotion
             else -> null
         }
@@ -127,7 +138,7 @@ internal fun analyzeCncCode(text: String): CncProgramInsights {
                 when (word.value.first().uppercaseChar()) {
                     'F' -> if (value > 0) feeds.add(value)
                     'S' -> if (value >= 0) speeds.add(value)
-                    'X', 'Z' -> if (motion == CncMotion.FEED && value != 0.0) {
+                    'X', 'Z' -> if (motion == CncMotion.FEED && !cycle && value != 0.0) {
                         profile.add("${word.value.first().uppercaseChar()}${kotlin.math.round(value * 5)}")
                     }
                 }
@@ -140,10 +151,15 @@ internal fun analyzeCncCode(text: String): CncProgramInsights {
         if (end != null || line.trim() == "%") modalMotion = null
         val moveWords = words.filter {
             val letter = it.value.first().uppercaseChar()
-            letter in motionAxes || letter == 'F' ||
+            letter in motionAxes || letter == 'F' || (cycle && letter in "IPQKRDL") ||
                 (letter == 'G' && canonicalCommand(it.value) in coloredMotionCommands)
         }
-        CncCodeBlock(line, motion, toolWords.map { it.range }, moveWords.map { it.range })
+        val greenWords = words.filter {
+            it.value.startsWith('N', ignoreCase = true) ||
+                (it.value.startsWith('G', ignoreCase = true) && isCycleCommand(canonicalCommand(it.value)))
+        }
+        CncCodeBlock(line, motion, toolWords.map { it.range }, moveWords.map { it.range },
+            greenWords.map { it.range }, comments)
     }.toList()
 
     return CncProgramInsights(
@@ -158,34 +174,38 @@ private fun canonicalCommand(word: String): String {
     return word.first().uppercaseChar() + part
 }
 
+private fun isCycleCommand(command: String): Boolean =
+    command != "G80" && (command.removePrefix("G").toIntOrNull() ?: -1) in 70..89
+
 internal fun CncProgram.librarySearchRank(rawQuery: String): Int? {
     val query = rawQuery.trim()
     if (query.isEmpty()) return 0
     val number = numberQuery.matchEntire(query)?.groupValues?.get(1)
-    if (number != null) {
-        if (sameNumericId(programNumber.toString(), number)) return 0
-        if (query.first().let { it.equals('O', true) || it.equals('О', true) }) return null
-        if (sameNumericId(drawingDigits.orEmpty(), number)) return 1
-        val titleNumbers = numberRuns.findAll(title.orEmpty()).flatMap { match ->
-            sequenceOf(match.value.filter(Char::isDigit)) +
-                numberRunsOfSegment(match.value)
-        }
-        return if (titleNumbers.any { sameNumericId(it, number) }) 1 else null
-    }
+    if (number != null && sameNumericId(programNumber.toString(), number)) return 0
+    if (number != null && !query.first().isDigit()) return null
+
     val digits = query.filter(Char::isDigit)
+    val title = title.orEmpty()
+    val drawingTitle = NcParser.stripOperationLabel(title)
     if (digits.isNotEmpty() && query.all { it.isDigit() || it in " ._/-" }) {
-        return if (sameNumericId(drawingDigits.orEmpty(), digits) || numberRuns.findAll(title.orEmpty())
-                .any { sameNumericId(it.value.filter(Char::isDigit), digits) }) 1 else null
+        val fields = sequenceOf(drawingDigits.orEmpty(), drawingTitle.filter(Char::isDigit), title.filter(Char::isDigit)) +
+            numberRuns.findAll(title).flatMap { match ->
+                sequenceOf(match.value.filter(Char::isDigit)) + match.value.split('.', '/', '_', '-').asSequence()
+            }
+        return when {
+            fields.any { sameNumericId(it, digits) } -> 1
+            fields.any { it.contains(digits) } -> 2
+            else -> null
+        }
     }
+
     val normalized = canonicalPart(query)
     return if (
-        programId.contains(query, true) || displayTitle.contains(query, true) ||
-        (normalized.isNotEmpty() && canonicalPart(displayTitle).contains(normalized)) ||
+        programId.contains(query, true) || title.contains(query, true) ||
+        (normalized.isNotEmpty() && canonicalPart(title).contains(normalized)) ||
         tools.any { it.equals(query, true) } || cycles.any { it.equals(query, true) }
     ) 2 else null
 }
-
-private fun numberRunsOfSegment(text: String): Sequence<String> = text.split('.', '/', '_', '-').asSequence()
 
 private fun sameNumericId(first: String, second: String): Boolean =
     first.isNotEmpty() && first.trimStart('0') == second.trimStart('0')
@@ -195,6 +215,7 @@ private fun canonicalPart(value: String): String = partSeparators.replace(value.
 private data class SetupEvidence(
     val program: CncProgram,
     val part: String?,
+    val partDisplay: String?,
     val operation: Int?,
     val setupOffsets: Set<String>,
     val machiningTools: Set<String>,
@@ -205,10 +226,8 @@ internal data class CncSetupGroup(
     val title: String,
     val reason: String,
     val confirmedByLabels: Boolean,
-    val stages: List<CncSetupStage>
+    val stages: List<CncProgram>
 )
-
-internal data class CncSetupStage(val program: CncProgram, val operation: Int?, val offsets: Set<String>)
 
 internal fun findCncSetupGroups(programs: List<CncProgram>): List<CncSetupGroup> {
     val evidence = programs.asSequence()
@@ -227,8 +246,9 @@ internal fun findCncSetupGroups(programs: List<CncProgram>): List<CncSetupGroup>
         }
         if (distinct.size > 1 && (labeled || differentSetup)) {
             grouped += distinct.map { it.program }
+            val display = candidates.mapNotNull { it.partDisplay }.maxByOrNull { it.count { c -> c == '.' } } ?: part
             result += CncSetupGroup(
-                "Деталь $part",
+                "Деталь $display",
                 if (labeled) "Обозначения операций в заголовках или комментариях" else "Общий идентификатор детали и разные привязки или инструменты",
                 labeled,
                 stages(distinct)
@@ -256,7 +276,7 @@ internal fun findCncSetupGroups(programs: List<CncProgram>): List<CncSetupGroup>
     }
 
     return result.sortedWith(compareByDescending<CncSetupGroup> { it.confirmedByLabels }.thenBy {
-        it.stages.minOf { stage -> stage.program.programNumber }
+        it.stages.minOf { stage -> stage.programNumber }
     })
 }
 
@@ -264,17 +284,18 @@ private fun setupEvidence(program: CncProgram): SetupEvidence {
     val labels = cncLabels(program)
     val operation = program.operationTag?.toIntOrNull()
     val explicitPart = labels.firstNotNullOfOrNull {
-        partMarker.find(it)?.groupValues?.get(1)?.let(::canonicalPart)
+        partMarker.find(it)?.groupValues?.get(1)?.trimEnd('.', '-', '_')?.takeIf { it.length > 2 }
     }
     val titleWithoutOperation = NcParser.stripOperationLabel(program.title.orEmpty())
-    val drawing = numberRuns.findAll(titleWithoutOperation).map { it.value.filter(Char::isDigit) }
-        .maxByOrNull { it.length }?.takeIf { it.length >= 5 }
-    val cleanTitle = canonicalPart(titleWithoutOperation)
-    val part = explicitPart?.takeIf { it.length > 2 } ?: drawing ?: cleanTitle.takeIf {
+    val drawing = numberRuns.findAll(titleWithoutOperation).map { it.value }
+        .maxByOrNull { it.count(Char::isDigit) }?.takeIf { it.count(Char::isDigit) >= 5 }
+    val cleanTitle = titleWithoutOperation.trim().trimEnd('.', '-', '_')
+    val partDisplay = explicitPart ?: drawing ?: cleanTitle.takeIf {
         operation != null && it.length >= 4 && it.any(Char::isLetter) && it.any(Char::isDigit)
     }
+    val part = partDisplay?.let(::canonicalPart)
     val info = analyzeCncCode(program.rawText)
-    return SetupEvidence(program, part, operation, info.workOffsets, info.tools, info.feedProfile)
+    return SetupEvidence(program, part, partDisplay, operation, info.workOffsets, info.tools, info.feedProfile)
 }
 
 private fun cncLabels(program: CncProgram): Sequence<String> =
@@ -294,6 +315,6 @@ private fun distinctTooling(first: SetupEvidence, second: SetupEvidence): Boolea
     first.machiningTools.isNotEmpty() && second.machiningTools.isNotEmpty() &&
         first.machiningTools.intersect(second.machiningTools).isEmpty()
 
-private fun stages(evidence: List<SetupEvidence>): List<CncSetupStage> =
+private fun stages(evidence: List<SetupEvidence>): List<CncProgram> =
     evidence.sortedWith(compareBy<SetupEvidence> { it.operation ?: Int.MAX_VALUE }.thenBy { it.program.programNumber })
-        .map { CncSetupStage(it.program, it.operation, it.setupOffsets) }
+        .map { it.program }

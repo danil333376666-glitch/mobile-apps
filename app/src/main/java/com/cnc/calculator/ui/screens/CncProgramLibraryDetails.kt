@@ -25,6 +25,7 @@ import com.cnc.calculator.revisor.engine.ExportManager
 import com.cnc.calculator.revisor.engine.analyzeCncCode
 import com.cnc.calculator.revisor.engine.librarySearchRank
 import com.cnc.calculator.revisor.engine.LineDiffEngine
+import com.cnc.calculator.revisor.engine.MachineCompareEngine
 import com.cnc.calculator.revisor.model.CncProgram
 import com.cnc.calculator.revisor.model.DiffLine
 import com.cnc.calculator.ui.screens.workshop.WorkshopPalette
@@ -259,8 +260,22 @@ private fun formatValues(values: Set<Double>): String {
 private data class StyledComparison(
     val changes: List<DiffLine>,
     val left: List<CncCodeBlock>,
-    val right: List<CncCodeBlock>
+    val right: List<CncCodeBlock>,
+    val similarity: Int
 )
+
+private fun List<DiffLine>.groupAdjacentChanges(): List<List<DiffLine>> {
+    val sections = mutableListOf<MutableList<DiffLine>>()
+    for (line in this) {
+        val last = sections.lastOrNull()
+        if (last == null || (last.first().type == DiffLine.Type.SAME) != (line.type == DiffLine.Type.SAME)) {
+            sections.add(mutableListOf(line))
+        } else {
+            last.add(line)
+        }
+    }
+    return sections
+}
 
 @Composable
 internal fun CncLineComparison(pair: ProgramPair, state: CncLibraryState, palette: WorkshopPalette) {
@@ -271,24 +286,28 @@ internal fun CncLineComparison(pair: ProgramPair, state: CncLibraryState, palett
             StyledComparison(
                 LineDiffEngine.diff(left, right),
                 analyzeCncCode(left).blocks,
-                analyzeCncCode(right).blocks
+                analyzeCncCode(right).blocks,
+                MachineCompareEngine.computeCodeSimilarity(pair.left.program, pair.right.program)
             )
         }
     }
     var onlyChanges by rememberSaveable { mutableStateOf(true) }
     val diff = analysis
-    val shown = remember(diff, onlyChanges) {
-        diff?.changes.orEmpty().filter { !onlyChanges || it.type != DiffLine.Type.SAME }
+    val sections = remember(diff, onlyChanges) {
+        diff?.changes.orEmpty().groupAdjacentChanges().filter { !onlyChanges || it.first().type != DiffLine.Type.SAME }
     }
+    val beforeColor = if (palette.isDark) Color(0xFF40292C) else Color(0xFFF9E5E7)
+    val afterColor = if (palette.isDark) Color(0xFF1F362E) else Color(0xFFE0F3E9)
 
     Column(Modifier.fillMaxSize()) {
         WsCard(palette, modifier = Modifier.padding(horizontal = CncLibraryGutter, vertical = 4.dp)) {
-            LibraryNote("A · ${state.machineNames[pair.left.machine - 1]} · ${pair.left.program.displayTitle}", palette)
-            LibraryNote("B · ${state.machineNames[pair.right.machine - 1]} · ${pair.right.program.displayTitle}", palette)
+            LibraryNote("Было · ${state.machineNames[pair.left.machine - 1]} · ${pair.left.program.displayTitle}", palette)
+            LibraryNote("Стало · ${state.machineNames[pair.right.machine - 1]} · ${pair.right.program.displayTitle}", palette)
             if (diff != null) {
                 val removed = diff.changes.count { it.type == DiffLine.Type.REMOVED }
                 val added = diff.changes.count { it.type == DiffLine.Type.ADDED }
-                LibraryNote("Строк только в A: $removed · только в B: $added", palette)
+                LibraryTitle("Схожесть рабочего кода: ${diff.similarity}%", palette)
+                LibraryNote("Строк удалено: $removed · добавлено: $added", palette)
             }
             FilterChip(
                 selected = onlyChanges,
@@ -299,24 +318,45 @@ internal fun CncLineComparison(pair: ProgramPair, state: CncLibraryState, palett
 
         when {
             diff == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            shown.isEmpty() -> Box(Modifier.padding(CncLibraryGutter)) { LibraryEmpty("Различий по строкам нет.", palette) }
+            sections.isEmpty() -> Box(Modifier.padding(CncLibraryGutter)) { LibraryEmpty("Различий по строкам нет.", palette) }
             else -> SelectionContainer(Modifier.weight(1f)) {
                 CncFastScrollColumn(
                     palette = palette,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = CncLibraryGutter, end = CncLibraryGutter, bottom = 12.dp)
                 ) {
-                    items(shown) { line ->
-                        val (marker, background) = when (line.type) {
-                            DiffLine.Type.ADDED -> "+ ${line.lineB}" to
-                                if (palette.isDark) Color(0xFF1F362E) else Color(0xFFE0F3E9)
-                            DiffLine.Type.REMOVED -> "− ${line.lineA}" to
-                                if (palette.isDark) Color(0xFF40292C) else Color(0xFFF9E5E7)
-                            else -> line.lineA.toString() to palette.card
+                    var changeNumber = 0
+                    sections.forEach { section ->
+                        if (section.first().type == DiffLine.Type.SAME) {
+                            items(section) { line ->
+                                val block = diff.left.getOrNull(line.lineA - 1)
+                                LibraryCodeLine("${line.lineA} / ${line.lineB}",
+                                    block ?: CncCodeBlock(line.text, null, emptyList(), emptyList()), palette, palette.card)
+                            }
+                        } else {
+                            val number = ++changeNumber
+                            item {
+                                Text("Изменение $number", fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary, modifier = Modifier.padding(vertical = 8.dp))
+                            }
+                            for (type in listOf(DiffLine.Type.REMOVED, DiffLine.Type.ADDED)) {
+                                val lines = section.filter { it.type == type }
+                                if (lines.isEmpty()) continue
+                                val before = type == DiffLine.Type.REMOVED
+                                val background = if (before) beforeColor else afterColor
+                                item {
+                                    Text(if (before) "− Было" else "+ Стало", fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary,
+                                        modifier = Modifier.fillMaxWidth().background(background).padding(horizontal = 9.dp, vertical = 4.dp))
+                                }
+                                items(lines) { line ->
+                                    val lineNumber = if (before) line.lineA else line.lineB
+                                    val block = (if (before) diff.left else diff.right).getOrNull(lineNumber - 1)
+                                    LibraryCodeLine(lineNumber.toString(),
+                                        block ?: CncCodeBlock(line.text, null, emptyList(), emptyList()), palette, background)
+                                }
+                            }
                         }
-                        val block = if (line.type == DiffLine.Type.ADDED) diff.right.getOrNull(line.lineB - 1)
-                            else diff.left.getOrNull(line.lineA - 1)
-                        LibraryCodeLine(marker, block ?: CncCodeBlock(line.text, null, emptyList(), emptyList()), palette, background)
                     }
                 }
             }
@@ -328,8 +368,9 @@ internal fun CncLineComparison(pair: ProgramPair, state: CncLibraryState, palett
 private fun LibraryCodeLine(number: String, block: CncCodeBlock, palette: WorkshopPalette, background: Color) {
     val code = remember(block, palette.isDark) {
         val tool = if (palette.isDark) Color(0xFF8FBBFF) else Color(0xFF164EB0)
+        val green = if (palette.isDark) Color(0xFF6ADC90) else Color(0xFF08773F)
         val motion = when (block.motion) {
-            CncMotion.FEED -> if (palette.isDark) Color(0xFF6ADC90) else Color(0xFF08773F)
+            CncMotion.FEED -> green
             CncMotion.RAPID -> if (palette.isDark) Color(0xFFFF8390) else Color(0xFFB7222B)
             null -> null
         }
@@ -338,7 +379,8 @@ private fun LibraryCodeLine(number: String, block: CncCodeBlock, palette: Worksh
             if (motion != null) {
                 block.codeRanges.forEach { addStyle(SpanStyle(color = motion), it.first, it.last + 1) }
             }
-            block.toolRanges.forEach { addStyle(SpanStyle(color = tool), it.first, it.last + 1) }
+            block.greenRanges.forEach { addStyle(SpanStyle(color = green), it.first, it.last + 1) }
+            (block.toolRanges + block.commentRanges).forEach { addStyle(SpanStyle(color = tool), it.first, it.last + 1) }
         }
     }
 
