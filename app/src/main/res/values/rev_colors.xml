@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rev_bg_primary">#0D1117</color>
+    <color name="rev_bg_surface">#161B22</color>
+    <color name="rev_bg_surface_alt">#1E2530</color>
+    <color name="rev_border_subtle">#2D3643</color>
+
+    <color name="rev_text_primary">#F0F6FC</color>
+    <color name="rev_text_secondary">#9BA7B4</color>
+    <color name="rev_text_muted">#6E7B8B</color>
+
+    <color name="rev_accent_amber">#F59E0B</color>
+    <color name="rev_accent_amber_bg">#2B2110</color>
+    <color name="rev_accent_blue">#38BDF8</color>
+    <color name="rev_accent_blue_bg">#102636</color>
+    <color name="rev_accent_green">#10B981</color>
+    <color name="rev_accent_green_bg">#0F2922</color>
+    <color name="rev_accent_red">#EF4444</color>
+    <color name="rev_accent_red_bg">#2D1418</color>
+    <color name="rev_accent_purple">#A78BFA</color>
+    <color name="rev_accent_purple_bg">#211A34</color>
+
+    <!-- Diff colors -->
+    <color name="rev_diff_add_bg">#113025</color>
+    <color name="rev_diff_del_bg">#36161B</color>
+    <color name="rev_diff_mod_bg">#332611</color>
+
+    <!-- G-Code syntax colors -->
+    <color name="rev_syn_g">#38BDF8</color>
+    <color name="rev_syn_m">#FB923C</color>
+    <color name="rev_syn_t">#34D399</color>
+    <color name="rev_syn_coord">#FBBF24</color>
+    <color name="rev_syn_comment">#7D8A99</color>
+    <color name="rev_syn_dead">#8A4B54</color>
+    <color name="rev_syn_prog">#C084FC</color>
+</resources>

@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/rev_bg_card"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/rev_tvCleanupForecast"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Было: 0  →  Удалить: 0  →  Останется: 0 / 500"
+            android:textColor="@color/rev_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/rev_tvCleanupHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="Отмечайте лишнее в «Аудите» или «Программах», затем выгрузите чистый .nc или используйте чек-лист у стойки."
+            android:textColor="@color/rev_text_secondary"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/rev_btnExportCleanNc"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/rev_bg_btn_green"
+                android:minHeight="0dp"
+                android:stateListAnimator="@null"
+                android:text="Сохранить чистый .nc"
+                android:textAllCaps="false"
+                android:textColor="@color/rev_bg_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/rev_btnCopyChecklist"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/rev_bg_btn_outline_amber"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:stateListAnimator="@null"
+                android:text="Копировать список"
+                android:textAllCaps="false"
+                android:textColor="@color/rev_accent_amber"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/rev_btnSelectAutoTrash"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="@drawable/rev_bg_btn_outline_red"
+                android:minHeight="0dp"
+                android:stateListAnimator="@null"
+                android:text="+ Пустые/дубли"
+                android:textAllCaps="false"
+                android:textColor="@color/rev_accent_red"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/rev_btnMoreExports"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/rev_bg_btn_outline_blue"
+                android:minHeight="0dp"
+                android:stateListAnimator="@null"
+                android:text="Разрезать / Выжимка"
+                android:textAllCaps="false"
+                android:textColor="@color/rev_accent_blue"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/rev_btnClearAllMarks"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/rev_bg_btn_outline_neutral"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:stateListAnimator="@null"
+                android:text="Сброс"
+                android:textAllCaps="false"
+                android:textColor="@color/rev_text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/rev_tvCleanupListHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="6dp"
+        android:text="Чек-лист удаления на стойке (0)"
+        android:textColor="@color/rev_text_secondary"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <ListView
+        android:id="@+id/rev_lvCleanupList"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@android:color/transparent"
+        android:dividerHeight="6dp" />
+</LinearLayout>
