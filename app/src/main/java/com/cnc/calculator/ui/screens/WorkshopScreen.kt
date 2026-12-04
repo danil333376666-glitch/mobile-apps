@@ -1111,7 +1111,8 @@ private fun WorkshopReferenceTab(
     val palette = remember(isDarkTheme, accentId) { workshopPalette(isDarkTheme) }
 
     val categories = ReferenceCategory.entries
-    val pagerState = rememberPagerState { categories.size }
+    val tabCategories = remember { categories.filterNot { it == ReferenceCategory.SHOP_PRACTICE } }
+    val pagerState = rememberPagerState { tabCategories.size }
     val scope = rememberCoroutineScope()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1164,7 +1165,7 @@ private fun WorkshopReferenceTab(
             }
         }
 
-        val selectedTabIndex = pagerState.currentPage
+        val selectedTabIndex = pagerState.currentPage.coerceIn(tabCategories.indices)
         SecondaryScrollableTabRow(
             selectedTabIndex = selectedTabIndex,
             containerColor = Color.Transparent,
@@ -1178,7 +1179,7 @@ private fun WorkshopReferenceTab(
             },
             divider = { HorizontalDivider(color = dividerColor) }
         ) {
-            categories.forEachIndexed { index, category ->
+            tabCategories.forEachIndexed { index, category ->
                 Tab(
                     selected = selectedTabIndex == index,
                     onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
@@ -1195,7 +1196,7 @@ private fun WorkshopReferenceTab(
                 .weight(1f)
                 .fillMaxWidth()
         ) { page ->
-            val category = categories[page]
+            val category = tabCategories[page]
             val sections = remember(category, grouped) {
                 val visibleCategories = if (category == ReferenceCategory.ALL) categories else listOf(category)
                 visibleCategories.mapNotNull { section -> grouped[section]?.let { section to it } }
