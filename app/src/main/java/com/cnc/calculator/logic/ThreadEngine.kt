@@ -426,6 +426,13 @@ object ThreadEngine {
 
     private val td2Mult = mapOf(3 to 0.50, 4 to 0.63, 5 to 0.80, 6 to 1.00, 7 to 1.25, 8 to 1.60, 9 to 2.00)
     private val tdExtMult = mapOf(4 to 0.63, 6 to 1.00, 8 to 1.60)
+    // ГОСТ 16093-2004, таблица 4: допуск D1 для шестой степени точности, мкм.
+    private val tD1Grade6Table = mapOf(
+        0.2 to 60, 0.25 to 71, 0.3 to 85, 0.35 to 100, 0.4 to 112, 0.45 to 125,
+        0.5 to 140, 0.6 to 160, 0.7 to 180, 0.75 to 190, 0.8 to 200, 1.0 to 236,
+        1.25 to 265, 1.5 to 300, 1.75 to 335, 2.0 to 375, 2.5 to 450, 3.0 to 500,
+        3.5 to 560, 4.0 to 600, 4.5 to 670, 5.0 to 710, 5.5 to 750, 6.0 to 800, 8.0 to 1000
+    )
     private val tD1IntMult = mapOf(4 to 0.63, 5 to 0.80, 6 to 1.00, 7 to 1.25, 8 to 1.60)
     private val tD2IntMult = mapOf(4 to 0.85, 5 to 1.06, 6 to 1.32, 7 to 1.70, 8 to 2.12)
 
@@ -465,6 +472,7 @@ object ThreadEngine {
     private fun calcTd6Um(p: Double): Int = roundR40(180.0 * p.pow(2.0 / 3.0) - 3.15 / sqrt(p))
     private fun calcTd2Grade6Um(d: Double, p: Double): Int = roundR40(90.0 * p.pow(0.4) * diamGeoMean(d).pow(0.1))
     private fun calcTD1Grade6Um(p: Double): Int {
+        tD1Grade6Table[p]?.let { return it }
         val raw = if (p <= 0.8) 433.0 * p - 190.0 * p.pow(1.22) else 230.0 * p.pow(0.7)
         return roundR40(raw)
     }

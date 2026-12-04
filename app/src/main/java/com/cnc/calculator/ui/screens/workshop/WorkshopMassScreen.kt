@@ -62,6 +62,7 @@ import com.cnc.calculator.data.MaterialsDatabase
 import com.cnc.calculator.logic.*
 import com.cnc.calculator.ui.components.WeightBadgeIcon
 import com.cnc.calculator.ui.theme.AppThemeState
+import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -115,11 +116,11 @@ fun WorkshopMassScreen(isDarkTheme: Boolean) {
             ) {
                 StockProfile.entries.forEach { p ->
                     val selected = profile == p
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(if (selected) palette.accent else palette.cardAlt)
-                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(11.dp))
+                    Column(
+                        modifier = Modifier.width(110.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) palette.accentSoft else palette.card)
+                            .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(14.dp))
                             .combinedClickable(
                                 onClick = { profile = p },
                                 onLongClick = {
@@ -130,24 +131,18 @@ fun WorkshopMassScreen(isDarkTheme: Boolean) {
                                     visualEditorProfile = p
                                 }
                             )
-                            .padding(horizontal = 13.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = p.shortTitle,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) Color.White else palette.textPrimary,
-                            maxLines = 1
-                        )
+                        ProfileSectionPreview(p, palette, Modifier.fillMaxWidth().height(64.dp))
+                        Text(p.shortTitle, fontSize = 12.sp, maxLines = 1, color = palette.textPrimary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
-            Text(
-                text = "Удерживайте вкладку профиля для интерактивного чертежа с размерами",
-                fontSize = 11.sp,
-                color = palette.textMuted
-            )
+            androidx.compose.material3.TextButton(onClick = { visualEditorProfile = profile }) {
+                Text("Чертёж с размерами")
+            }
         }
 
         Box(
@@ -864,6 +859,117 @@ private fun InteractiveProfileBlueprintDialog(
             ) {
                 Text("Применить размеры", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
+        }
+    }
+}
+
+@Composable
+private fun ProfileSectionPreview(profile: StockProfile, palette: WorkshopPalette, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val center = Offset(w * 0.53f, h * 0.39f)
+        val r = h * 0.26f
+        val stroke = 1.35.dp.toPx()
+        val grid = palette.border.copy(alpha = 0.65f)
+        val material = palette.accent.copy(alpha = 0.19f)
+        val ink = palette.textPrimary
+        val dimension = if (palette.isDark) Color(0xFF91BCFF) else Color(0xFF24549A)
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.dp.toPx()))
+        for (i in 1..7) {
+            val x = w * i / 8
+            drawLine(grid, Offset(x, h * 0.05f), Offset(x, h * 0.73f), 1f)
+        }
+        for (i in 1..4) {
+            val y = h * i / 6
+            drawLine(grid, Offset(w * 0.05f, y), Offset(w * 0.95f, y), 1f)
+        }
+        val halfWidth = when (profile) {
+            StockProfile.RECTANGLE, StockProfile.RECT_TUBE -> r * 1.5f
+            else -> r
+        }
+        val halfHeight = when (profile) {
+            StockProfile.RECTANGLE, StockProfile.RECT_TUBE -> r * 0.65f
+            StockProfile.HEXAGON -> r * sqrt(3f) / 2f
+            else -> r
+        }
+        val left = center.x - halfWidth
+        val right = center.x + halfWidth
+        val top = center.y - halfHeight
+        val bottom = center.y + halfHeight
+
+        when (profile) {
+            StockProfile.ROUND_BAR, StockProfile.ROUND_TUBE -> {
+                drawCircle(material, r, center)
+                drawCircle(ink, r, center, style = Stroke(stroke))
+                if (profile == StockProfile.ROUND_TUBE) {
+                    drawCircle(palette.card, r * 0.64f, center)
+                    drawCircle(ink, r * 0.64f, center, style = Stroke(stroke))
+                }
+            }
+            StockProfile.HEXAGON -> {
+                val section = Path().apply {
+                    repeat(6) { i ->
+                        val angle = (PI * i / 3).toFloat()
+                        val x = center.x + r * cos(angle)
+                        val y = center.y + r * sin(angle)
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
+                }
+                drawPath(section, material)
+                drawPath(section, ink, style = Stroke(stroke, join = StrokeJoin.Round))
+            }
+            else -> {
+                val outer = Size(2 * halfWidth, 2 * halfHeight)
+                drawRect(material, Offset(left, top), outer)
+                drawRect(ink, Offset(left, top), outer, style = Stroke(stroke))
+                if (profile == StockProfile.RECT_TUBE) {
+                    val wall = h * 0.052f
+                    val inner = Size(outer.width - 2 * wall, outer.height - 2 * wall)
+                    drawRect(palette.card, Offset(left + wall, top + wall), inner)
+                    drawRect(ink, Offset(left + wall, top + wall), inner, style = Stroke(stroke))
+                }
+            }
+        }
+        drawLine(ink.copy(alpha = 0.42f), Offset(center.x - halfWidth - 5.dp.toPx(), center.y),
+            Offset(right + 5.dp.toPx(), center.y), stroke * 0.6f, pathEffect = dash)
+        drawLine(ink.copy(alpha = 0.42f), Offset(center.x, top - 4.dp.toPx()),
+            Offset(center.x, bottom + 4.dp.toPx()), stroke * 0.6f, pathEffect = dash)
+
+        fun label(text: String, x: Float, y: Float) {
+            drawIntoCanvas {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = dimension.toArgb()
+                    textSize = 9.sp.toPx()
+                    textAlign = Paint.Align.CENTER
+                }
+                it.nativeCanvas.drawText(text, x, y, paint)
+            }
+        }
+        val vertical = profile == StockProfile.HEXAGON
+        if (vertical) {
+            val x = left - 11.dp.toPx()
+            drawBlueprintArrowLine(Offset(x, top), Offset(x, bottom), dimension, stroke * 0.72f, 4.dp.toPx())
+            label("S", x - 6.dp.toPx(), center.y + 3.dp.toPx())
+        } else {
+            val y = h * 0.77f
+            drawLine(dimension, Offset(left, bottom), Offset(left, y + 2.dp.toPx()), stroke * 0.6f)
+            drawLine(dimension, Offset(right, bottom), Offset(right, y + 2.dp.toPx()), stroke * 0.6f)
+            drawBlueprintArrowLine(Offset(left, y), Offset(right, y), dimension, stroke * 0.72f, 4.dp.toPx())
+            label(if (profile == StockProfile.ROUND_BAR || profile == StockProfile.ROUND_TUBE) "ØD" else "A",
+                center.x, h * 0.97f)
+        }
+        if (profile == StockProfile.RECTANGLE || profile == StockProfile.RECT_TUBE) {
+            val x = left - 9.dp.toPx()
+            drawBlueprintArrowLine(Offset(x, top), Offset(x, bottom), dimension, stroke * 0.72f, 4.dp.toPx())
+            label("B", x - 5.dp.toPx(), center.y + 3.dp.toPx())
+        }
+        if (profile == StockProfile.ROUND_TUBE || profile == StockProfile.RECT_TUBE) {
+            val anchor = Offset(right - 3.dp.toPx(), center.y - h * 0.11f)
+            val leader = Offset(right + 8.dp.toPx(), center.y - h * 0.22f)
+            drawLine(dimension, anchor, leader, stroke * 0.72f)
+            label("s", leader.x + 5.dp.toPx(), leader.y)
         }
     }
 }

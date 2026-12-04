@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,33 +50,37 @@ fun WorkshopQuickCalcScreen(isDarkTheme: Boolean) {
     }
 
     if (selectedMode == null) {
-        // 3-per-row compact square tiles with custom vector icons for all 12 calculations!
-        val rows = remember { QuickCalcMode.entries.chunked(3) }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(palette.bg)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        val groups = remember {
+            listOf(
+                "Геометрия" to listOf(QuickCalcMode.RIGHT_TRIANGLE, QuickCalcMode.CHAMFER_COMP, QuickCalcMode.TAPER_ANGLE,
+                    QuickCalcMode.STOCK_HEX_SQ, QuickCalcMode.BOLT_CIRCLE, QuickCalcMode.ARC_CHORD),
+                "Режимы обработки" to listOf(QuickCalcMode.CUTTING_SPEED, QuickCalcMode.FEED_CONVERSION,
+                    QuickCalcMode.ROUGHNESS_TIME, QuickCalcMode.CUTTING_POWER, QuickCalcMode.DRILL_POINT, QuickCalcMode.MILLING_FEED),
+                "Размеры и производство" to listOf(QuickCalcMode.THREAD_LEAD, QuickCalcMode.THERMAL_EXPANSION,
+                    QuickCalcMode.HARDNESS_CONV, QuickCalcMode.BATCH_TIME)
+            )
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().background(palette.bg),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            rows.forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    rowItems.forEach { mode ->
-                        QuickCalcSquareTile(
-                            mode = mode,
-                            palette = palette,
-                            onClick = { selectedMode = mode },
-                            modifier = Modifier.weight(1f)
-                        )
+            groups.forEach { (title, modes) ->
+                item(key = title) {
+                    Text(title, fontSize = 14.sp, color = palette.textSecondary, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(vertical = 3.dp))
+                }
+                modes.chunked(2).forEach { row ->
+                    item(key = row.first().name) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { mode ->
+                                QuickCalcTile(mode, palette, { selectedMode = mode }, Modifier.weight(1f))
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
-                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
     } else {
         QuickCalcDetailHost(
@@ -87,7 +92,7 @@ fun WorkshopQuickCalcScreen(isDarkTheme: Boolean) {
 }
 
 @Composable
-private fun QuickCalcSquareTile(
+private fun QuickCalcTile(
     mode: QuickCalcMode,
     palette: WorkshopPalette,
     onClick: () -> Unit,
@@ -98,34 +103,32 @@ private fun QuickCalcSquareTile(
         1 -> palette.blue
         else -> palette.orange
     }
-    Column(
+    Row(
         modifier = modifier
-            .aspectRatio(1f)
+            .heightIn(min = 70.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(palette.card)
             .border(1.dp, palette.border, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(34.dp)
                 .clip(RoundedCornerShape(13.dp))
                 .background(accent.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
         ) {
-            QuickCalcTileIcon(mode = mode, color = accent, ink = palette.textPrimary, modifier = Modifier.size(30.dp))
+            QuickCalcTileIcon(mode = mode, color = accent, ink = palette.textPrimary, modifier = Modifier.size(24.dp))
         }
-        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = mode.shortTitle,
             fontSize = 12.sp,
             lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = palette.textPrimary,
-            textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -205,6 +208,32 @@ private fun QuickCalcTileIcon(mode: QuickCalcMode, color: Color, ink: Color, mod
                 drawPath(dia, color.copy(alpha = 0.25f)); drawPath(dia, color, style = st)
                 drawRoundRect(ink, Offset(w * 0.16f, h * 0.68f), Size(w * 0.68f, h * 0.18f), CornerRadius(w * 0.04f), style = st)
             }
+            QuickCalcMode.CUTTING_SPEED -> {
+                drawCircle(color, w * 0.30f, Offset(w * 0.47f, h * 0.53f), style = st)
+                drawArc(ink, 195f, 130f, false, Offset(w * 0.06f, h * 0.12f), Size(w * 0.82f, h * 0.82f), style = st)
+                drawLine(color, Offset(w * 0.47f, h * 0.53f), Offset(w * 0.74f, h * 0.25f), sw)
+            }
+            QuickCalcMode.FEED_CONVERSION -> {
+                drawLine(color, Offset(w * 0.12f, h * 0.35f), Offset(w * 0.86f, h * 0.35f), sw)
+                drawLine(ink, Offset(w * 0.86f, h * 0.68f), Offset(w * 0.12f, h * 0.68f), sw)
+                drawLine(color, Offset(w * 0.67f, h * 0.17f), Offset(w * 0.86f, h * 0.35f), sw)
+                drawLine(ink, Offset(w * 0.12f, h * 0.68f), Offset(w * 0.31f, h * 0.86f), sw)
+            }
+            QuickCalcMode.THERMAL_EXPANSION -> {
+                drawLine(ink, Offset(w * 0.15f, h * 0.72f), Offset(w * 0.85f, h * 0.72f), sw)
+                drawLine(color, Offset(w * 0.35f, h * 0.60f), Offset(w * 0.35f, h * 0.22f), sw)
+                drawLine(color, Offset(w * 0.65f, h * 0.60f), Offset(w * 0.65f, h * 0.12f), sw)
+            }
+            QuickCalcMode.THREAD_LEAD -> {
+                val path = Path().apply {
+                    moveTo(w * 0.11f, h * 0.68f)
+                    lineTo(w * 0.30f, h * 0.30f)
+                    lineTo(w * 0.49f, h * 0.68f)
+                    lineTo(w * 0.68f, h * 0.30f)
+                    lineTo(w * 0.87f, h * 0.68f)
+                }
+                drawPath(path, color, style = st)
+            }
             QuickCalcMode.BATCH_TIME -> {
                 // Stopwatch clock
                 drawCircle(color, w * 0.36f, Offset(w * 0.50f, h * 0.54f), style = st)
@@ -236,7 +265,6 @@ private fun QuickCalcDetailHost(
     var cpDia by rememberSaveable { mutableStateOf("50") }; var cpVc by rememberSaveable { mutableStateOf("180") }; var cpAp by rememberSaveable { mutableStateOf("2.0") }; var cpFeed by rememberSaveable { mutableStateOf("0.25") }; var cpKc by rememberSaveable { mutableStateOf("2100") }
 
     var dpDia by rememberSaveable { mutableStateOf("10") }; var dpAng by rememberSaveable { mutableStateOf("118") }; var dpDepth by rememberSaveable { mutableStateOf("25") }
-    var trA by rememberSaveable { mutableStateOf("30") }; var trB by rememberSaveable { mutableStateOf("40") }
     var mlDia by rememberSaveable { mutableStateOf("12") }; var mlVc by rememberSaveable { mutableStateOf("120") }; var mlZ by rememberSaveable { mutableStateOf("4") }; var mlFz by rememberSaveable { mutableStateOf("0.05") }
     var arcR by rememberSaveable { mutableStateOf("50") }; var arcAng by rememberSaveable { mutableStateOf("60") }
     var hrcStr by rememberSaveable { mutableStateOf("45") }
@@ -422,21 +450,9 @@ private fun QuickCalcDetailHost(
                         }
                     }
                 }
-                QuickCalcMode.RIGHT_TRIANGLE -> {
-                    WsCard(palette) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WsNumberField("Катет A", trA, { trA = it }, "мм", palette, Modifier.weight(1f))
-                            WsNumberField("Катет B", trB, { trB = it }, "мм", palette, Modifier.weight(1f))
-                        }
-                    }
-                    QuickCalcEngine.calcRightTriangleLegs(parseWorkshopDouble(trA) ?: 0.0, parseWorkshopDouble(trB) ?: 0.0)?.let { res ->
-                        WsCard(palette) {
-                            WsKeyValueRow("Гипотенуза C", "${wsFmt(res.hypC)} мм", palette, palette.accent, true)
-                            WsKeyValueRow("Угол α (напротив A)", "${wsFmt(res.angleADeg)}°", palette, palette.blue, true)
-                            WsKeyValueRow("Угол β (напротив B)", "${wsFmt(res.angleBDeg)}°", palette, showDivider = false)
-                        }
-                    }
-                }
+                QuickCalcMode.RIGHT_TRIANGLE -> WorkshopTriangleCalculator(palette)
+                QuickCalcMode.CUTTING_SPEED, QuickCalcMode.FEED_CONVERSION,
+                QuickCalcMode.THERMAL_EXPANSION, QuickCalcMode.THREAD_LEAD -> WorkshopAdditionalCalc(mode, palette)
                 QuickCalcMode.MILLING_FEED -> {
                     WsCard(palette) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

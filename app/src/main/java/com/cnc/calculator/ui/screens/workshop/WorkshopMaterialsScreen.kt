@@ -6,12 +6,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,9 +40,9 @@ import com.cnc.calculator.logic.MathEvaluator
 import com.cnc.calculator.ui.components.BackChevronIcon
 
 private enum class MaterialDetailTab(val title: String) {
-    COMPOSITION("Состав и свойства"),
-    SECRETS("Секреты обработки"),
-    HISTORY("История и справка")
+    COMPOSITION("Свойства"),
+    SECRETS("Обработка"),
+    HISTORY("Справка")
 }
 
 @Composable
@@ -45,13 +50,14 @@ fun WorkshopMaterialsScreen(isDarkTheme: Boolean) {
     val accentId = AppThemeState.accentColorId
     val palette = remember(isDarkTheme, accentId) { workshopPalette(isDarkTheme) }
 
-    var selectedGroup by remember { mutableStateOf<MaterialGroupId?>(null) }
-    var selectedMaterial by remember { mutableStateOf<MaterialInfo?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
+    var selectedGroup by rememberSaveable { mutableStateOf<MaterialGroupId?>(null) }
+    var selectedMaterialId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedMaterial = selectedMaterialId?.let(MaterialsDatabase::findById)
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     BackHandler(enabled = selectedMaterial != null || selectedGroup != null) {
         when {
-            selectedMaterial != null -> selectedMaterial = null
+            selectedMaterial != null -> selectedMaterialId = null
             selectedGroup != null -> selectedGroup = null
         }
     }
@@ -59,87 +65,82 @@ fun WorkshopMaterialsScreen(isDarkTheme: Boolean) {
     when {
         selectedMaterial != null -> {
             MaterialDetailView(
-                material = selectedMaterial!!,
+                material = selectedMaterial,
                 palette = palette,
-                onBack = { selectedMaterial = null }
+                onBack = { selectedMaterialId = null }
             )
         }
         selectedGroup != null -> {
             MaterialGroupListView(
                 group = selectedGroup!!,
                 palette = palette,
-                onSelectMaterial = { selectedMaterial = it },
+                onSelectMaterial = { selectedMaterialId = it.id },
                 onBack = { selectedGroup = null }
             )
         }
         else -> {
             val query = searchQuery.trim().lowercase()
-            val searchMatches = remember(query) {
-                if (query.isEmpty()) emptyList()
-                else MaterialsDatabase.allMaterials.filter {
-                    it.name.lowercase().contains(query) ||
-                        it.analogs.lowercase().contains(query) ||
-                        it.group.title.lowercase().contains(query)
-                }
-            }
+            val searchMatches = remember(query) { MaterialsDatabase.search(query) }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(palette.bg)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().background(palette.bg).imePadding(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(13.dp))
-                        .padding(horizontal = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.5.sp),
-                        cursorBrush = SolidColor(palette.accent),
-                        modifier = Modifier.weight(1f).clearFocusOnKeyboardDismiss(),
-                        decorationBox = { inner ->
-                            if (searchQuery.isEmpty()) {
-                                Text("Поиск сплава (45, 30ХГСА, 12Х18, БрБ2, Д16Т...)", color = palette.textMuted, fontSize = 13.5.sp)
+                item(key = "search") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(13.dp))
+                            .padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.5.sp),
+                            cursorBrush = SolidColor(palette.accent),
+                            modifier = Modifier.weight(1f).clearFocusOnKeyboardDismiss(),
+                            decorationBox = { inner ->
+                                if (searchQuery.isEmpty()) {
+                                    Text("Поиск сплава (45, 30ХГСА, 12Х18, БрБ2, Д16Т...)", color = palette.textMuted, fontSize = 13.5.sp)
+                                }
+                                inner()
                             }
-                            inner()
-                        }
-                    )
-                    if (searchQuery.isNotEmpty()) {
-                        Text(
-                            text = "✕",
-                            color = palette.textSecondary,
-                            fontSize = 15.sp,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { searchQuery = "" }
-                                .padding(4.dp)
                         )
+                        if (searchQuery.isNotEmpty()) {
+                            Text(
+                                text = "✕",
+                                color = palette.textSecondary,
+                                fontSize = 15.sp,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { searchQuery = "" }
+                                    .padding(4.dp)
+                            )
+                        }
                     }
+
                 }
 
                 if (query.isNotEmpty()) {
                     if (searchMatches.isEmpty()) {
-                        WsCard(palette = palette) {
-                            Text("Сплав «$searchQuery» не найден.", fontSize = 14.sp, color = palette.textSecondary)
+                        item {
+                            WsCard(palette = palette) {
+                                Text("Материал «$searchQuery» не найден.", fontSize = 14.sp, color = palette.textSecondary)
+                            }
                         }
                     } else {
-                        searchMatches.forEach { mat ->
-                            MaterialRowCard(mat, palette) { selectedMaterial = mat }
+                        items(searchMatches, key = { it.id }) { mat ->
+                            MaterialRowCard(mat, palette) { selectedMaterialId = mat.id }
                         }
                     }
                 } else {
-                    MaterialsDatabase.groups.forEach { grp ->
+                    items(MaterialsDatabase.groups, key = { it.name }) { grp ->
                         val count = remember(grp) { MaterialsDatabase.materialsInGroup(grp).size }
                         Box(
                             modifier = Modifier
@@ -201,7 +202,6 @@ fun WorkshopMaterialsScreen(isDarkTheme: Boolean) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
             }
         }
     }
@@ -265,17 +265,14 @@ private fun MaterialGroupListView(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            materials.forEachIndexed { idx, mat ->
-                MaterialRowCard(mat, palette, rank = idx + 1) { onSelectMaterial(mat) }
+            items(materials, key = { it.id }) { mat ->
+                MaterialRowCard(mat, palette) { onSelectMaterial(mat) }
             }
-            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }
@@ -353,47 +350,22 @@ private fun MaterialDetailView(
             .fillMaxSize()
             .background(palette.bg)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.card)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                BackChevronIcon(color = palette.textPrimary, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(material.name, fontSize = 17.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                Text(material.analogs, fontSize = 12.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.card)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        TabRow(
+            selectedTabIndex = activeTab.ordinal,
+            containerColor = palette.card,
+            contentColor = palette.accent,
+            divider = { HorizontalDivider(color = palette.border) }
         ) {
             MaterialDetailTab.entries.forEach { tab ->
-                WsChip(
-                    text = tab.title,
+                Tab(
                     selected = activeTab == tab,
-                    palette = palette,
                     onClick = { activeTab = tab },
-                    modifier = Modifier.weight(1f)
+                    text = { Text(tab.title, maxLines = 1) },
+                    selectedContentColor = palette.accent,
+                    unselectedContentColor = palette.textSecondary
                 )
             }
         }
-        HorizontalDivider(color = palette.border)
 
         Column(
             modifier = Modifier
@@ -445,6 +417,9 @@ private fun MaterialDetailView(
                             color = palette.textPrimary
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        if (material.composition.isEmpty()) {
+                            Text("Состав уточняйте по сертификату заготовки.", fontSize = 13.sp, color = palette.textSecondary)
+                        }
                         material.composition.forEachIndexed { idx, el ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
@@ -610,6 +585,13 @@ private data class RichMaterialDossier(
 )
 
 private fun buildRichMaterialDossier(m: MaterialInfo): RichMaterialDossier {
+    if (m.composition.isEmpty()) {
+        return RichMaterialDossier(
+            heatTreatAndStructure = m.weldabilityNote,
+            applicationsAndAnalogs = "Обозначения: ${m.analogs}.",
+            shopControlAndPitfalls = "Сверьте марку и состояние поставки перед выбором припуска и режимов резания."
+        )
+    }
     val leadElements = m.composition.take(4).joinToString(", ") { "${it.elementName} (${it.symbol}: ${it.percentText})" }
     val heatTreat = when (m.group) {
         MaterialGroupId.CARBON_STEEL ->
