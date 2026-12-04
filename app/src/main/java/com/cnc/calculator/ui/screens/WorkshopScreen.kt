@@ -27,16 +27,23 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +81,7 @@ import com.cnc.calculator.model.WorkshopRegistry
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -110,7 +118,7 @@ fun WorkshopScreen(
     onToggleWorkshopFavorite: (WorkshopModuleId) -> Boolean,
     onToggleFavoriteThread: (String) -> Boolean,
     onInnerModuleOpenChange: (Boolean) -> Unit = {},
-    referenceCategoryRowModifier: Modifier = Modifier,
+    referenceContentModifier: Modifier = Modifier,
     onCloseWorkshop: () -> Unit
 ) {
     val view = LocalView.current
@@ -271,7 +279,7 @@ fun WorkshopScreen(
                                 primaryText = primaryText,
                                 secondaryText = secondaryText,
                                 dividerColor = dividerColor,
-                                categoryRowModifier = referenceCategoryRowModifier
+                                modifier = referenceContentModifier
                             )
                         }
                         WorkshopBottomTab.CNC -> {
@@ -1089,6 +1097,7 @@ private fun WorkshopPhotoTile(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WorkshopReferenceTab(
     isDarkTheme: Boolean,
@@ -1096,40 +1105,31 @@ private fun WorkshopReferenceTab(
     primaryText: Color,
     secondaryText: Color,
     dividerColor: Color,
-    categoryRowModifier: Modifier
+    modifier: Modifier
 ) {
     val accentId = AppThemeState.accentColorId
     val palette = remember(isDarkTheme, accentId) { workshopPalette(isDarkTheme) }
 
-    var selectedCategory by remember { mutableStateOf(ReferenceCategory.ALL) }
-    var searchQuery by remember { mutableStateOf("") }
-    var expandedId by remember { mutableStateOf<String?>(null) }
+    val categories = ReferenceCategory.entries
+    val pagerState = rememberPagerState { categories.size }
+    val scope = rememberCoroutineScope()
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val q = searchQuery.trim().lowercase()
-    val filteredItems = remember(selectedCategory, q) {
+    val grouped = remember(q) {
         WorkshopReferenceData.items.filter { item ->
-            val matchCat = selectedCategory == ReferenceCategory.ALL || item.category == selectedCategory
-            val matchQ = q.isEmpty() ||
+            q.isEmpty() ||
                 item.title.lowercase().contains(q) ||
                 item.formula.lowercase().contains(q) ||
                 item.plainExplanation.lowercase().contains(q) ||
                 item.example.lowercase().contains(q) ||
                 item.category.title.lowercase().contains(q)
-            matchCat && matchQ
-        }
-    }
-
-    val grouped = remember(filteredItems) {
-        ReferenceCategory.entries
-            .filter { it != ReferenceCategory.ALL }
-            .mapNotNull { cat ->
-                val list = filteredItems.filter { it.category == cat }
-                if (list.isEmpty()) null else cat to list
-            }
+        }.groupBy { it.category }
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1164,135 +1164,154 @@ private fun WorkshopReferenceTab(
             }
         }
 
-        // Category Filter Chips
-        Row(
-            modifier = categoryRowModifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        val selectedTabIndex = pagerState.currentPage
+        SecondaryScrollableTabRow(
+            selectedTabIndex = selectedTabIndex,
+            containerColor = Color.Transparent,
+            contentColor = palette.accent,
+            edgePadding = 0.dp,
+            indicator = {
+                TabRowDefaults.SecondaryIndicator(
+                    modifier = Modifier.tabIndicatorOffset(selectedTabIndex),
+                    color = palette.accent
+                )
+            },
+            divider = { HorizontalDivider(color = dividerColor) }
         ) {
-            ReferenceCategory.entries.forEach { cat ->
-                WsChip(
-                    text = cat.shortTitle,
-                    selected = selectedCategory == cat,
-                    palette = palette,
-                    onClick = { selectedCategory = cat }
+            categories.forEachIndexed { index, category ->
+                Tab(
+                    selected = selectedTabIndex == index,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                    text = { Text(category.shortTitle, maxLines = 1) },
+                    selectedContentColor = palette.accent,
+                    unselectedContentColor = secondaryText
                 )
             }
         }
 
-        // Grouped Formula & Shop-Practice Cards
-        Column(
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            if (grouped.isEmpty()) {
-                WsCard(palette) {
-                    Text("По запросу «$searchQuery» ничего не найдено.", fontSize = 14.sp, color = secondaryText)
-                }
-            } else {
-                grouped.forEach { (category, catItems) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, start = 4.dp, end = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = category.title,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accent
-                        )
-                        Text(
-                            text = "${catItems.size}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = secondaryText
-                        )
+                .fillMaxWidth()
+        ) { page ->
+            val category = categories[page]
+            val sections = remember(category, grouped) {
+                val visibleCategories = if (category == ReferenceCategory.ALL) categories else listOf(category)
+                visibleCategories.mapNotNull { section -> grouped[section]?.let { section to it } }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                if (sections.isEmpty()) {
+                    WsCard(palette) {
+                        Text("По запросу «$searchQuery» ничего не найдено.", fontSize = 14.sp, color = secondaryText)
                     }
-
-                    catItems.forEach { item ->
-                        val isOpen = expandedId == item.id
-                        Column(
+                } else {
+                    sections.forEach { (section, catItems) ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(surfaceColor)
-                                .border(1.dp, if (isOpen) palette.accent.copy(alpha = 0.55f) else dividerColor, RoundedCornerShape(15.dp))
-                                .clickable { expandedId = if (isOpen) null else item.id }
-                                .padding(horizontal = 13.dp, vertical = 11.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(top = 4.dp, start = 4.dp, end = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = item.title,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = primaryText,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                )
-                                Text(if (isOpen) "▴" else "▾", fontSize = 14.sp, color = secondaryText)
-                            }
+                            Text(
+                                text = section.title,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent
+                            )
+                            Text(
+                                text = "${catItems.size}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = secondaryText
+                            )
+                        }
 
-                            // Highlighted formula box always visible for instant scanning at the machine!
-                            Box(
+                        catItems.forEach { item ->
+                            val isOpen = expandedId == item.id
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.accentSoft)
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(surfaceColor)
+                                    .border(1.dp, if (isOpen) palette.accent.copy(alpha = 0.55f) else dividerColor, RoundedCornerShape(15.dp))
+                                    .clickable { expandedId = if (isOpen) null else item.id }
+                                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = item.formula,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accent
-                                )
-                            }
-
-                            AnimatedVisibility(visible = isOpen) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = item.plainExplanation,
-                                        fontSize = 13.2.sp,
-                                        lineHeight = 19.sp,
-                                        color = primaryText
+                                        text = item.title,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryText,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
-                                    if (item.example.isNotEmpty()) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(palette.cardAlt)
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text("Пример из практики:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.blue)
-                                            Text(item.example, fontSize = 12.8.sp, lineHeight = 18.sp, color = primaryText)
+                                    Text(if (isOpen) "▴" else "▾", fontSize = 14.sp, color = secondaryText)
+                                }
+
+                                // Highlighted formula box always visible for instant scanning at the machine!
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.accentSoft)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = item.formula,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accent
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = isOpen) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = item.plainExplanation,
+                                            fontSize = 13.2.sp,
+                                            lineHeight = 19.sp,
+                                            color = primaryText
+                                        )
+                                        if (item.example.isNotEmpty()) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(palette.cardAlt)
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text("Пример из практики:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.blue)
+                                                Text(item.example, fontSize = 12.8.sp, lineHeight = 18.sp, color = primaryText)
+                                            }
                                         }
-                                    }
-                                    if (item.tip.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(palette.orange.copy(alpha = 0.13f))
-                                                .padding(9.dp)
-                                        ) {
-                                            Text("Совет цеха: ${item.tip}", fontSize = 12.2.sp, lineHeight = 17.5.sp, color = palette.orange, fontWeight = FontWeight.Medium)
+                                        if (item.tip.isNotEmpty()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(palette.orange.copy(alpha = 0.13f))
+                                                    .padding(9.dp)
+                                            ) {
+                                                Text("Совет цеха: ${item.tip}", fontSize = 12.2.sp, lineHeight = 17.5.sp, color = palette.orange, fontWeight = FontWeight.Medium)
+                                            }
                                         }
                                     }
                                 }
