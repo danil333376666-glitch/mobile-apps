@@ -4,6 +4,7 @@ import com.cnc.calculator.revisor.engine.LineDiffEngine
 import com.cnc.calculator.revisor.engine.MachineCompareEngine
 import com.cnc.calculator.revisor.engine.NcAnalyzer
 import com.cnc.calculator.revisor.engine.NcParser
+import com.cnc.calculator.revisor.model.AuditFinding
 import com.cnc.calculator.revisor.model.DiffLine
 import com.cnc.calculator.revisor.model.MachineComparison
 import com.cnc.calculator.ui.screens.cncExportEligibleIds
@@ -59,12 +60,13 @@ class RevisorEngineTest {
             .filter { it.type != DiffLine.Type.SAME }
 
         assertEquals(MachineComparison.Status.CONFLICT_SAME_O_DIFF_CODE, comparison.entries.single().status)
+        assertEquals(50, comparison.entries.single().similarity)
         assertEquals(listOf(DiffLine.Type.REMOVED, DiffLine.Type.ADDED), changes.map { it.type })
         assertEquals(listOf("G00 X10. Z2.", "G00 X15. Z2."), changes.map { it.text })
     }
 
     @Test
-    fun numericSearchUsesWholeIdentifiersAndRanksAnONumberFirst() {
+    fun numericSearchAcceptsFragmentsAndRanksExactMatchesFirst() {
         val program = NcParser.parse("O00014 (PartAB758.451.017C V42B)\nT1212\nG00 X10. Z2.\nM30").single()
 
         assertEquals(0, program.librarySearchRank("00014"))
@@ -74,8 +76,11 @@ class RevisorEngineTest {
         assertEquals(1, program.librarySearchRank("42"))
         assertEquals(2, program.librarySearchRank("t1212"))
         assertNull(program.librarySearchRank("O42"))
-        assertNull(program.librarySearchRank("58451"))
-        assertNull(program.librarySearchRank("4"))
+        assertEquals(2, program.librarySearchRank("58451"))
+        assertEquals(2, program.librarySearchRank("758.451"))
+        assertEquals(2, program.librarySearchRank("4"))
+        assertNull(program.librarySearchRank("99999"))
+        assertEquals(1, NcParser.parse("O1 (AB758451017C)\nM30").single().librarySearchRank("758.451.017"))
         assertNotEquals(cncFavoriteKey(1, program), cncFavoriteKey(2, program))
     }
 
@@ -107,7 +112,8 @@ class RevisorEngineTest {
         )
         val explicit = findCncSetupGroups(labeled).single()
         assertTrue(explicit.confirmedByLabels)
-        assertEquals(listOf(1, 2), explicit.stages.map { it.operation })
+        assertEquals("Деталь 758.451.017", explicit.title)
+        assertEquals(listOf(1, 2), explicit.stages.map { it.operationTag.toIntOrNull() })
 
         val inferred = NcParser.parse(
             "O100\nG54 G1 X2. Z-1.\nX4. Z-3.\nX8. Z-5.\nM30\n" +
@@ -116,8 +122,8 @@ class RevisorEngineTest {
         )
         val probable = findCncSetupGroups(inferred).single()
         assertEquals(false, probable.confirmedByLabels)
-        assertEquals(listOf(100, 101), probable.stages.map { it.program.programNumber })
-        assertTrue(probable.stages.all { it.operation == null })
+        assertEquals(listOf(100, 101), probable.stages.map { it.programNumber })
+        assertTrue(probable.stages.all { it.operationTag.isEmpty() })
     }
 
     @Test
@@ -157,4 +163,35 @@ class RevisorEngineTest {
 
         assertEquals(setOf("O00031"), cncExportEligibleIds(programs))
     }
+
+    @Test
+    fun highlightsBlockNumbersCyclesAndOperationCommentsIndependently() {
+        val text = "N15 G0 X10. (УСТАНОВКА 1)\nN20 G71 P30 Q40\nN30 G80"
+        val blocks = analyzeCncCode(text).blocks
+        fun ranges(index: Int, ranges: List<IntRange>) = ranges.map { blocks[index].text.substring(it) }
+
+        assertEquals(CncMotion.RAPID, blocks[0].motion)
+        assertEquals(listOf("N15"), ranges(0, blocks[0].greenRanges))
+        assertEquals(listOf("(УСТАНОВКА 1)"), ranges(0, blocks[0].commentRanges))
+        assertEquals(CncMotion.FEED, blocks[1].motion)
+        assertEquals(listOf("N20", "G71"), ranges(1, blocks[1].greenRanges))
+        assertTrue(ranges(1, blocks[1].codeRanges).contains("P30"))
+        assertNull(blocks[2].motion)
+    }
+
+    @Test
+    fun auditListsTailProgramsSeparatelyFromEarlyEndStubs() {
+        val programs = NcParser.parse(
+            "O1\nG1 X1\nM30\nG1 X2\nO2\nM02\nG1 X3\nO3\nG1 X4\nM02\nG1 X5"
+        )
+        val report = NcAnalyzer.analyze("backup.nc", programs)
+        val trailing = report.findings.filter { it.category == AuditFinding.Category.TRAILING_CODE }
+        val stubs = report.findings.filter { it.category == AuditFinding.Category.EMPTY_OR_STUB }
+
+        assertEquals(2, report.countWithDeadTail)
+        assertEquals(listOf(1, 3), trailing.flatMap { it.programs }.map { it.programNumber })
+        assertEquals(listOf(2), stubs.flatMap { it.programs }.map { it.programNumber })
+        assertTrue(trailing.all { it.recommendedDeleteIds.isEmpty() })
+    }
+
 }

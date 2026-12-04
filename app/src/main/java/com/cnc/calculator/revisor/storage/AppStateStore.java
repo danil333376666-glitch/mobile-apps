@@ -22,7 +22,6 @@ import com.cnc.calculator.revisor.model.MachineComparison;
 public class AppStateStore {
 
     private static final String PREFS = "revizor_prefs";
-    private static final String KEY_LIMIT = "program_limit";
     private static final String KEY_M1_NAME = "m1_name";
     private static final String KEY_M2_NAME = "m2_name";
     private static final String KEY_MARKED_DELETE = "marked_delete_ids";
@@ -39,12 +38,10 @@ public class AppStateStore {
 
     private final Set<String> markedForDeletion = new HashSet<>();
     private final Set<String> doneOnMachine = new HashSet<>();
-    private int programLimit = 500;
 
     public AppStateStore(Context context) {
         this.appContext = context.getApplicationContext();
         this.prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        this.programLimit = prefs.getInt(KEY_LIMIT, 500);
         this.markedForDeletion.addAll(prefs.getStringSet(KEY_MARKED_DELETE, Collections.emptySet()));
         this.doneOnMachine.addAll(prefs.getStringSet(KEY_DONE_ON_MACHINE, Collections.emptySet()));
     }
@@ -121,10 +118,6 @@ public class AppStateStore {
         return comparison;
     }
 
-    public int getProgramLimit() {
-        return programLimit;
-    }
-
     public String getMachineName(int machine) {
         return prefs.getString("machine_name_" + machine, "Станок " + machine);
     }
@@ -141,13 +134,6 @@ public class AppStateStore {
         Set<String> favorites = getFavorites();
         if (!favorites.add(key)) favorites.remove(key);
         prefs.edit().putStringSet(KEY_FAVORITES, favorites).apply();
-    }
-
-    public void setProgramLimit(int limit) {
-        if (limit < 50) limit = 50;
-        if (limit > 9999) limit = 9999;
-        this.programLimit = limit;
-        prefs.edit().putInt(KEY_LIMIT, limit).apply();
     }
 
     public boolean isMarkedForDeletion(String programId) {

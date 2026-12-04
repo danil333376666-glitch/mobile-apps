@@ -28,8 +28,7 @@ internal data class CncLibraryState(
     val favorites: Set<String>,
     val eligibleMarks: Set<String>,
     val marked: Set<String>,
-    val done: Set<String>,
-    val programLimit: Int
+    val done: Set<String>
 )
 
 internal enum class CncExport(val label: String, val suffix: String) {
@@ -81,8 +80,6 @@ internal class CncProgramLibraryViewModel(application: Application) : AndroidVie
     }
 
     fun renameMachine(machine: Int, name: String) = update { store.setMachineName(machine, name) }
-
-    fun setProgramLimit(limit: Int) = update { store.setProgramLimit(limit) }
 
     fun clearSecondMachine() = update { store.clearMachine2() }
 
@@ -176,8 +173,7 @@ internal class CncProgramLibraryViewModel(application: Application) : AndroidVie
             favorites = store.favorites,
             eligibleMarks = eligible,
             marked = marked,
-            done = store.doneOnMachine intersect marked,
-            programLimit = store.programLimit
+            done = store.doneOnMachine intersect marked
         )
     }
 }

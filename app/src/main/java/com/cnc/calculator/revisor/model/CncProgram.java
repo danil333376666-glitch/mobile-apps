@@ -36,6 +36,7 @@ public class CncProgram {
     public double maxZ = Double.NaN;
 
     public String normalizedCodeHash;
+    public final List<String> normalizedCodeLines = new ArrayList<>();
     public final Set<String> geometryTokens = new LinkedHashSet<>();
 
     public boolean isProtected;

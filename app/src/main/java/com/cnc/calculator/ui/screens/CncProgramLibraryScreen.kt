@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,6 +60,7 @@ internal fun CncProgramLibraryScreen(
     val tabState = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.PROGRAMS) }
     var machine by rememberSaveable { mutableIntStateOf(1) }
+    var showMachines by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<LibraryProgram?>(null) }
     var comparison by remember { mutableStateOf<ProgramPair?>(null) }
@@ -118,14 +120,39 @@ internal fun CncProgramLibraryScreen(
                 subtitle = when {
                     diffPage != null -> "${diffPage.left.program.programId} ↔ ${diffPage.right.program.programId}"
                     detailPage != null -> state.machineNames[detailPage.machine - 1]
-                    else -> "Библиотека ЧПУ"
+                    tab == LibraryTab.COMPARE -> "Резервные копии"
+                    tab == LibraryTab.EXPORT -> state.machineNames[0]
+                    else -> state.machineNames[machine - 1]
                 },
                 palette = palette,
                 onBack = ::goBack,
+                onSubtitleClick = if (isRoot && tab in listOf(LibraryTab.PROGRAMS, LibraryTab.AUDIT))
+                    ({ showMachines = true }) else null,
+                subtitleMenu = {
+                    DropdownMenu(expanded = showMachines, onDismissRequest = { showMachines = false }) {
+                        state.machineNames.forEachIndexed { index, name ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                leadingIcon = if (machine == index + 1) {
+                                    { LibraryIcon(R.drawable.ic_program_selected, null, palette.accent) }
+                                } else null,
+                                onClick = {
+                                    focus.clearFocus()
+                                    machine = index + 1
+                                    showMachines = false
+                                }
+                            )
+                        }
+                    }
+                },
                 actions = {
                     if (isRoot) {
-                        IconButton(enabled = !model.busy, onClick = { importFile(machine) }) {
-                            LibraryIcon(R.drawable.rev_ic_folder, "Импорт файла", palette.accent)
+                        if (tab != LibraryTab.COMPARE) {
+                            IconButton(enabled = !model.busy, onClick = {
+                                importFile(if (tab == LibraryTab.EXPORT) 1 else machine)
+                            }) {
+                                LibraryIcon(R.drawable.rev_ic_folder, "Импорт файла", palette.accent)
+                            }
                         }
                         IconButton(enabled = !model.busy, onClick = { showSettings = true }) {
                             LibraryIcon(R.drawable.rev_ic_settings, "Настройки библиотеки", palette.textSecondary)
@@ -158,10 +185,6 @@ internal fun CncProgramLibraryScreen(
                         when (page) {
                             LibraryTab.PROGRAMS -> CncProgramsPage(
                                 state, machine, palette, model.busy, bottom,
-                                onMachine = {
-                                    focus.clearFocus()
-                                    machine = it
-                                },
                                 onImport = { importFile(machine) },
                                 onDemo = { model.loadDemo(machine) },
                                 onOpen = { detail = it },
@@ -233,11 +256,9 @@ internal fun CncProgramLibraryScreen(
     if (showSettings) {
         LibrarySettings(
             machineNames = state.machineNames,
-            programLimit = state.programLimit,
             onDismiss = { showSettings = false },
-            onSave = { names, limit ->
+            onSave = { names ->
                 names.forEachIndexed { index, name -> model.renameMachine(index + 1, name) }
-                model.setProgramLimit(limit)
                 showSettings = false
             }
         )
@@ -250,6 +271,8 @@ private fun LibraryHeader(
     subtitle: String,
     palette: WorkshopPalette,
     onBack: () -> Unit,
+    onSubtitleClick: (() -> Unit)?,
+    subtitleMenu: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit
 ) {
     Row(
@@ -262,8 +285,17 @@ private fun LibraryHeader(
         Column(Modifier.weight(1f)) {
             Text(title, color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = palette.textSecondary, fontSize = 12.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onSubtitleClick != null) {
+                Box {
+                    Text("$subtitle ▾", color = palette.accent, fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(onClick = onSubtitleClick).padding(vertical = 5.dp))
+                    subtitleMenu()
+                }
+            } else {
+                Text(subtitle, color = palette.textSecondary, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         actions()
     }
@@ -282,14 +314,12 @@ internal fun LibraryIcon(
 @Composable
 private fun LibrarySettings(
     machineNames: List<String>,
-    programLimit: Int,
     onDismiss: () -> Unit,
-    onSave: (List<String>, Int) -> Unit
+    onSave: (List<String>) -> Unit
 ) {
     var first by rememberSaveable { mutableStateOf(machineNames[0]) }
     var second by rememberSaveable { mutableStateOf(machineNames[1]) }
-    var limit by rememberSaveable { mutableStateOf(programLimit.toString()) }
-    val valid = first.isNotBlank() && second.isNotBlank() && (limit.toIntOrNull() ?: 0) in 50..9999
+    val valid = first.isNotBlank() && second.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -298,17 +328,12 @@ private fun LibrarySettings(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(first, { first = it.take(40) }, label = { Text("Станок 1") }, singleLine = true)
                 OutlinedTextField(second, { second = it.take(40) }, label = { Text("Станок 2") }, singleLine = true)
-                OutlinedTextField(
-                    limit, { limit = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Лимит программ первого станка") },
-                    singleLine = true
-                )
             }
         },
         confirmButton = {
             TextButton(
                 enabled = valid,
-                onClick = { onSave(listOf(first.trim(), second.trim()), limit.toInt()) }
+                onClick = { onSave(listOf(first.trim(), second.trim())) }
             ) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }

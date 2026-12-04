@@ -1,5 +1,9 @@
 package com.cnc.calculator.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -63,13 +67,24 @@ private fun CncScrollHandle(state: LazyListState, palette: WorkshopPalette, modi
                 else -> {
                     val info = state.layoutInfo
                     val first = info.visibleItemsInfo.firstOrNull { it.index == state.firstVisibleItemIndex }
-                    val offset = state.firstVisibleItemScrollOffset.toFloat() / (first?.size ?: 1).coerceAtLeast(1)
-                    val lastStart = (info.totalItemsCount - info.visibleItemsInfo.size + 1).coerceAtLeast(1)
-                    ((state.firstVisibleItemIndex + offset) / lastStart).coerceIn(0f, 1f)
+                    val last = info.visibleItemsInfo.lastOrNull()
+                    val start = state.firstVisibleItemIndex +
+                        (state.firstVisibleItemScrollOffset.toFloat() / (first?.size ?: 1).coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                    val end = if (last == null) start + 1 else last.index +
+                        ((info.viewportEndOffset - last.offset).toFloat() / last.size.coerceAtLeast(1))
+                            .coerceIn(0f, 1f)
+                    val remaining = (info.totalItemsCount - end).coerceAtLeast(0f)
+                    (start / (start + remaining).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 }
             }
         }
     }
+    val animatedPosition by animateFloatAsState(
+        targetValue = dragPosition ?: scrollPosition,
+        animationSpec = if (dragPosition != null) snap() else tween(100, easing = LinearEasing),
+        label = "cnc_scroll_thumb"
+    )
 
     fun seek(fraction: Float) {
         val total = state.layoutInfo.totalItemsCount
@@ -119,7 +134,7 @@ private fun CncScrollHandle(state: LazyListState, palette: WorkshopPalette, modi
                 Modifier.align(Alignment.TopEnd).padding(end = 2.dp)
                     .offset {
                         val travel = (trackHeightPx - thumbHeight.roundToPx()).coerceAtLeast(0)
-                        IntOffset(0, (travel * (dragPosition ?: scrollPosition)).roundToInt())
+                        IntOffset(0, (travel * (dragPosition ?: animatedPosition)).roundToInt())
                     }
                     .width(if (dragPosition == null) 6.dp else 8.dp)
                     .height(thumbHeight).clip(CircleShape)

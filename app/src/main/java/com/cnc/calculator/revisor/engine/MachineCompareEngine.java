@@ -26,12 +26,12 @@ public final class MachineCompareEngine {
         matchUnique(left, right, MachineCompareEngine::numberAndHash, (a, b) ->
                 add(comparison, Status.IDENTICAL_SAME_O, a, b, 100));
         matchUnique(left, right, p -> Integer.toString(p.programNumber), (a, b) ->
-                add(comparison, Status.CONFLICT_SAME_O_DIFF_CODE, a, b, NcAnalyzer.computeGeometrySimilarity(a, b)));
+                add(comparison, Status.CONFLICT_SAME_O_DIFF_CODE, a, b, computeCodeSimilarity(a, b)));
 
         matchUnique(left, right, MachineCompareEngine::activeCodeHash, (a, b) ->
                 add(comparison, Status.IDENTICAL_DIFF_O, a, b, 100));
         matchUnique(left, right, MachineCompareEngine::drawingAndOperation, (a, b) ->
-                add(comparison, Status.SAME_PART_DIFF_O, a, b, NcAnalyzer.computeGeometrySimilarity(a, b)));
+                add(comparison, Status.SAME_PART_DIFF_O, a, b, computeCodeSimilarity(a, b)));
 
         Set<String> rightNumbers = group(right, MachineCompareEngine::number).keySet();
         Set<String> leftNumbers = group(left, MachineCompareEngine::number).keySet();
@@ -40,6 +40,24 @@ public final class MachineCompareEngine {
         right.forEach(p -> add(comparison, leftNumbers.contains(number(p)) ?
                 Status.AMBIGUOUS_O : Status.ONLY_IN_MACHINE_2, null, p, -1));
         return comparison;
+    }
+
+    public static int computeCodeSimilarity(CncProgram a, CncProgram b) {
+        if (a.normalizedCodeLines.equals(b.normalizedCodeLines)) return 100;
+        int lineCount = a.normalizedCodeLines.size() + b.normalizedCodeLines.size();
+        if (lineCount == 0) return 0;
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (String line : a.normalizedCodeLines) counts.merge(line, 1, Integer::sum);
+        int matched = 0;
+        for (String line : b.normalizedCodeLines) {
+            int remaining = counts.getOrDefault(line, 0);
+            if (remaining > 0) {
+                matched++;
+                counts.put(line, remaining - 1);
+            }
+        }
+        // Reordered blocks can have full overlap without being identical programs.
+        return Math.min(99, (int) Math.round(200.0 * matched / lineCount));
     }
 
     private static String number(CncProgram program) {
