@@ -6,13 +6,15 @@ import com.cnc.calculator.revisor.engine.NcAnalyzer
 import com.cnc.calculator.revisor.engine.NcParser
 import com.cnc.calculator.revisor.model.DiffLine
 import com.cnc.calculator.revisor.model.MachineComparison
-import com.cnc.calculator.ui.screens.ProgramFilter
 import com.cnc.calculator.ui.screens.cncExportEligibleIds
 import com.cnc.calculator.ui.screens.cncFavoriteKey
-import com.cnc.calculator.ui.screens.matchesLibraryFilter
+import com.cnc.calculator.revisor.engine.CncMotion
+import com.cnc.calculator.revisor.engine.analyzeCncCode
+import com.cnc.calculator.revisor.engine.findCncSetupGroups
+import com.cnc.calculator.revisor.engine.librarySearchRank
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,20 +64,87 @@ class RevisorEngineTest {
     }
 
     @Test
-    fun programFiltersUseWorkMetadataAndFavoritesAreScopedToMachine() {
-        val program = NcParser.parse("O00014 (Part)\nT1212\nG00 X10. Z2.\nM30").single().apply {
-            drawingDigits = "758451017"
-            operationTag = "2"
-        }
+    fun numericSearchUsesWholeIdentifiersAndRanksAnONumberFirst() {
+        val program = NcParser.parse("O00014 (PartAB758.451.017C V42B)\nT1212\nG00 X10. Z2.\nM30").single()
 
-        assertTrue(program.matchesLibraryFilter(ProgramFilter.ALL, "00014", false))
-        assertTrue(program.matchesLibraryFilter(ProgramFilter.DRAWING, "758.451.017", false))
-        assertTrue(program.matchesLibraryFilter(ProgramFilter.TOOL, "t1212", false))
-        assertTrue(program.matchesLibraryFilter(ProgramFilter.OPERATION, "2", false))
-        assertFalse(program.matchesLibraryFilter(ProgramFilter.OPERATION, "1", false))
-        assertFalse(program.matchesLibraryFilter(ProgramFilter.FAVORITES, "", false))
-        assertTrue(program.matchesLibraryFilter(ProgramFilter.FAVORITES, "Part", true))
+        assertEquals(0, program.librarySearchRank("00014"))
+        assertEquals(0, program.librarySearchRank("О14"))
+        assertEquals(1, program.librarySearchRank("758451017"))
+        assertEquals(1, program.librarySearchRank("758.451.017"))
+        assertEquals(1, program.librarySearchRank("42"))
+        assertEquals(2, program.librarySearchRank("t1212"))
+        assertNull(program.librarySearchRank("O42"))
+        assertNull(program.librarySearchRank("58451"))
+        assertNull(program.librarySearchRank("4"))
         assertNotEquals(cncFavoriteKey(1, program), cncFavoriteKey(2, program))
+    }
+
+    @Test
+    fun modalAnalysisDistinguishesToolFeedAndRapidInCompactBlocks() {
+        val text = "O00014\n(T999 G0)\nN10T0300\nG54G0Z-12.3\nX16.\nG1X12.F0.127\n" +
+            "X6.9\nG10X1.\nG0X12.4\nG53Z0.\nM30\nF999S999"
+        val analysis = analyzeCncCode(text)
+        val motions = analysis.blocks.map { it.motion }
+
+        assertEquals(null, motions[1])
+        assertEquals(setOf("T0300"), analysis.tools)
+        assertEquals(listOf(3..7), analysis.blocks[2].toolRanges)
+        assertEquals(listOf(CncMotion.RAPID, CncMotion.RAPID, CncMotion.FEED, CncMotion.FEED), motions.subList(3, 7))
+        assertNull(motions[7])
+        assertEquals(CncMotion.RAPID, motions[9])
+        assertEquals(setOf(0.127), analysis.feedValues)
+        assertTrue(analysis.spindleValues.isEmpty())
+        assertEquals(setOf("G54"), analysis.workOffsets)
+        assertEquals(setOf("M30"), analysis.endCodes)
+        assertEquals(listOf("T0300"), NcParser.parse(text).single().tools)
+    }
+
+    @Test
+    fun setupsCanComeFromCommentsOrFromCorroboratingCode() {
+        val labeled = NcParser.parse(
+            "O14 (A758.451.017B)\n(1OP)\nG54 G1 X2. Z-1.\nM30\n" +
+                "O22 (A758451017B)\n(УСТ 2)\nG55 G1 X4. Z-3.\nM30"
+        )
+        val explicit = findCncSetupGroups(labeled).single()
+        assertTrue(explicit.confirmedByLabels)
+        assertEquals(listOf(1, 2), explicit.stages.map { it.operation })
+
+        val inferred = NcParser.parse(
+            "O100\nG54 G1 X2. Z-1.\nX4. Z-3.\nX8. Z-5.\nM30\n" +
+                "O101\nG55 G1 X2. Z-1.\nX4. Z-3.\nX8. Z-5.\nM30\n" +
+                "O102\nG56 G1 X20. Z-10.\nX40. Z-30.\nX80. Z-50.\nM30"
+        )
+        val probable = findCncSetupGroups(inferred).single()
+        assertEquals(false, probable.confirmedByLabels)
+        assertEquals(listOf(100, 101), probable.stages.map { it.program.programNumber })
+        assertTrue(probable.stages.all { it.operation == null })
+    }
+
+    @Test
+    fun comparisonFindsRenumberedCodeWithoutGuessingRepeatedNumbers() {
+        fun report(text: String) = NcAnalyzer.analyze("backup.nc", NcParser.parse(text))
+        val first = report("O1\nG1X2.\nM30\nO50\nG1X5.\nM30\nO50\nG1X6.\nM30")
+        val second = report("O2\nG1X2.\nM30\nO50\nG1X7.\nM30")
+        val comparison = MachineCompareEngine.compare(first, second)
+
+        assertEquals(1, comparison.countRenumbered)
+        assertEquals(0, comparison.countConflicts)
+        val same = comparison.entries.single { it.status == MachineComparison.Status.IDENTICAL_DIFF_O }
+        assertEquals(1, same.left.programNumber)
+        assertEquals(2, same.right.programNumber)
+        assertEquals(3, comparison.entries.count { it.status == MachineComparison.Status.AMBIGUOUS_O })
+    }
+
+    @Test
+    fun lineDiffKeepsSourceNumbersAndAlignsLongUnchangedTails() {
+        val original = (1..1100).joinToString("\n") { "N$it G1 X$it" }
+        val updated = "\n(added)\n$original"
+        val changes = LineDiffEngine.diff(original, updated)
+        assertEquals(1, changes.count { it.type != DiffLine.Type.SAME })
+        assertEquals(2, changes.first().lineB)
+        assertEquals(1, changes[1].lineA)
+        assertEquals(3, changes[1].lineB)
+        assertEquals(1102, changes.last().lineB)
     }
 
     @Test

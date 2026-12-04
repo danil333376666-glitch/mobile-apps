@@ -8,7 +8,9 @@ public class MachineComparison {
     public enum Status {
         CONFLICT_SAME_O_DIFF_CODE,
         IDENTICAL_SAME_O,
+        IDENTICAL_DIFF_O,
         SAME_PART_DIFF_O,
+        AMBIGUOUS_O,
         ONLY_IN_MACHINE_1,
         ONLY_IN_MACHINE_2
     }
@@ -30,6 +32,7 @@ public class MachineComparison {
     public final List<Entry> entries = new ArrayList<>();
     public int countConflicts;
     public int countIdentical;
+    public int countRenumbered;
     public int countSamePartDiffO;
     public int countOnly1;
     public int countOnly2;
