@@ -553,6 +553,7 @@ internal fun <T> LiquidGlassBottomBar(
             .padding(4.dp)
     ) {
         val slotWidth = maxWidth / tabs.size
+        val lastSlotOffset = maxWidth - slotWidth
         val pillOffsetX by animateDpAsState(
             targetValue = slotWidth * selectedIndex,
             animationSpec = spring(
@@ -598,7 +599,7 @@ internal fun <T> LiquidGlassBottomBar(
         // Sliding Liquid Glass Active Pill
         Box(
             modifier = Modifier
-                .offset(x = pillOffsetX)
+                .offset(x = pillOffsetX.coerceIn(0.dp, lastSlotOffset))
                 .width(slotWidth)
                 .fillMaxHeight()
                 .clip(pillShape)

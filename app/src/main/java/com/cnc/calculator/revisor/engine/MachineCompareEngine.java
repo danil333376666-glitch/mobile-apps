@@ -1,85 +1,111 @@
 package com.cnc.calculator.revisor.engine;
 
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Set;
+import java.util.function.Function;
 
 import com.cnc.calculator.revisor.model.AnalysisReport;
 import com.cnc.calculator.revisor.model.CncProgram;
 import com.cnc.calculator.revisor.model.MachineComparison;
+import com.cnc.calculator.revisor.model.MachineComparison.Status;
 
 public final class MachineCompareEngine {
 
     private MachineCompareEngine() {}
 
     public static MachineComparison compare(AnalysisReport m1, AnalysisReport m2) {
-        MachineComparison cmp = new MachineComparison();
-        if (m1 == null || m2 == null) return cmp;
+        MachineComparison comparison = new MachineComparison();
+        if (m1 == null || m2 == null) return comparison;
 
-        Set<Integer> matched1 = new HashSet<>();
-        Set<Integer> matched2 = new HashSet<>();
+        List<CncProgram> left = new ArrayList<>(m1.programs);
+        List<CncProgram> right = new ArrayList<>(m2.programs);
 
-        // 1. Same O-number
-        for (CncProgram p1 : m1.programs) {
-            CncProgram p2 = m2.byNumber.get(p1.programNumber);
-            if (p2 != null) {
-                matched1.add(p1.programNumber);
-                matched2.add(p2.programNumber);
-                boolean sameCode = p1.normalizedCodeHash.equals(p2.normalizedCodeHash);
-                if (sameCode) {
-                    cmp.entries.add(new MachineComparison.Entry(
-                            MachineComparison.Status.IDENTICAL_SAME_O, p1, p2, 100));
-                    cmp.countIdentical++;
-                } else {
-                    int sim = NcAnalyzer.computeGeometrySimilarity(p1, p2);
-                    cmp.entries.add(new MachineComparison.Entry(
-                            MachineComparison.Status.CONFLICT_SAME_O_DIFF_CODE, p1, p2, sim));
-                    cmp.countConflicts++;
-                }
-            }
+        matchUnique(left, right, MachineCompareEngine::numberAndHash, (a, b) ->
+                add(comparison, Status.IDENTICAL_SAME_O, a, b, 100));
+        matchUnique(left, right, p -> Integer.toString(p.programNumber), (a, b) ->
+                add(comparison, Status.CONFLICT_SAME_O_DIFF_CODE, a, b, NcAnalyzer.computeGeometrySimilarity(a, b)));
+
+        matchUnique(left, right, MachineCompareEngine::activeCodeHash, (a, b) ->
+                add(comparison, Status.IDENTICAL_DIFF_O, a, b, 100));
+        matchUnique(left, right, MachineCompareEngine::drawingAndOperation, (a, b) ->
+                add(comparison, Status.SAME_PART_DIFF_O, a, b, NcAnalyzer.computeGeometrySimilarity(a, b)));
+
+        Set<String> rightNumbers = group(right, MachineCompareEngine::number).keySet();
+        Set<String> leftNumbers = group(left, MachineCompareEngine::number).keySet();
+        left.forEach(p -> add(comparison, rightNumbers.contains(number(p)) ?
+                Status.AMBIGUOUS_O : Status.ONLY_IN_MACHINE_1, p, null, -1));
+        right.forEach(p -> add(comparison, leftNumbers.contains(number(p)) ?
+                Status.AMBIGUOUS_O : Status.ONLY_IN_MACHINE_2, null, p, -1));
+        return comparison;
+    }
+
+    private static String number(CncProgram program) {
+        return Integer.toString(program.programNumber);
+    }
+
+    private static String numberAndHash(CncProgram program) {
+        return program.programNumber + "#" + program.normalizedCodeHash;
+    }
+
+    private static String activeCodeHash(CncProgram program) {
+        return program.isEmpty || program.isStubBeforeM30 ? null : program.normalizedCodeHash;
+    }
+
+    private static String drawingAndOperation(CncProgram program) {
+        if (program.isEmpty || program.isStubBeforeM30 || program.drawingDigits.length() < 5
+                || program.operationTag.isEmpty()) return null;
+        return program.drawingDigits + "#" + program.operationTag;
+    }
+
+    private interface MatchConsumer {
+        void accept(CncProgram first, CncProgram second);
+    }
+
+    private static void matchUnique(
+            List<CncProgram> left,
+            List<CncProgram> right,
+            Function<CncProgram, String> key,
+            MatchConsumer match
+    ) {
+        Map<String, List<CncProgram>> leftGroups = group(left, key);
+        Map<String, List<CncProgram>> rightGroups = group(right, key);
+        List<CncProgram> matchedLeft = new ArrayList<>();
+        List<CncProgram> matchedRight = new ArrayList<>();
+        for (Map.Entry<String, List<CncProgram>> entry : leftGroups.entrySet()) {
+            List<CncProgram> first = entry.getValue();
+            List<CncProgram> second = rightGroups.get(entry.getKey());
+            if (first.size() != 1 || second == null || second.size() != 1) continue;
+            matchedLeft.add(first.get(0));
+            matchedRight.add(second.get(0));
+            match.accept(first.get(0), second.get(0));
         }
+        left.removeAll(matchedLeft);
+        right.removeAll(matchedRight);
+    }
 
-        // 2. Same drawing + op under DIFFERENT O-numbers
-        Map<String, CncProgram> m2ByDrawing = new HashMap<>();
-        for (CncProgram p2 : m2.programs) {
-            if (!matched2.contains(p2.programNumber) && p2.drawingDigits.length() >= 6) {
-                m2ByDrawing.putIfAbsent(p2.drawingDigits + "#" + p2.operationTag, p2);
-            }
+    private static Map<String, List<CncProgram>> group(
+            List<CncProgram> programs, Function<CncProgram, String> key
+    ) {
+        Map<String, List<CncProgram>> groups = new LinkedHashMap<>();
+        for (CncProgram program : programs) {
+            String id = key.apply(program);
+            if (id != null) groups.computeIfAbsent(id, ignored -> new ArrayList<>()).add(program);
         }
+        return groups;
+    }
 
-        for (CncProgram p1 : m1.programs) {
-            if (matched1.contains(p1.programNumber)) continue;
-            if (p1.drawingDigits.length() >= 6) {
-                String key = p1.drawingDigits + "#" + p1.operationTag;
-                CncProgram p2 = m2ByDrawing.get(key);
-                if (p2 != null && !matched2.contains(p2.programNumber)) {
-                    matched1.add(p1.programNumber);
-                    matched2.add(p2.programNumber);
-                    int sim = NcAnalyzer.computeGeometrySimilarity(p1, p2);
-                    cmp.entries.add(new MachineComparison.Entry(
-                            MachineComparison.Status.SAME_PART_DIFF_O, p1, p2, sim));
-                    cmp.countSamePartDiffO++;
-                }
-            }
+    private static void add(MachineComparison result, Status status, CncProgram a, CncProgram b, int similarity) {
+        result.entries.add(new MachineComparison.Entry(status, a, b, similarity));
+        switch (status) {
+            case CONFLICT_SAME_O_DIFF_CODE: result.countConflicts++; break;
+            case IDENTICAL_SAME_O: result.countIdentical++; break;
+            case IDENTICAL_DIFF_O: result.countRenumbered++; break;
+            case SAME_PART_DIFF_O: result.countSamePartDiffO++; break;
+            case ONLY_IN_MACHINE_1: result.countOnly1++; break;
+            case ONLY_IN_MACHINE_2: result.countOnly2++; break;
         }
-
-        // 3. Unique programs
-        for (CncProgram p1 : m1.programs) {
-            if (!matched1.contains(p1.programNumber)) {
-                cmp.entries.add(new MachineComparison.Entry(
-                        MachineComparison.Status.ONLY_IN_MACHINE_1, p1, null, -1));
-                cmp.countOnly1++;
-            }
-        }
-        for (CncProgram p2 : m2.programs) {
-            if (!matched2.contains(p2.programNumber)) {
-                cmp.entries.add(new MachineComparison.Entry(
-                        MachineComparison.Status.ONLY_IN_MACHINE_2, null, p2, -1));
-                cmp.countOnly2++;
-            }
-        }
-
-        return cmp;
     }
 }

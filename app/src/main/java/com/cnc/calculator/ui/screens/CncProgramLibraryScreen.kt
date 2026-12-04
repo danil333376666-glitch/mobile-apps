@@ -149,12 +149,12 @@ internal fun CncProgramLibraryScreen(
                 )
                 else -> AnimatedContent(
                     targetState = tab,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(bottom = if (showDock) 80.dp else 0.dp),
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "cnc_program_library_tab"
                 ) { page ->
                     tabState.SaveableStateProvider(page.name) {
-                        val bottom = if (showDock) 94.dp else 12.dp
+                        val bottom = 10.dp
                         when (page) {
                             LibraryTab.PROGRAMS -> CncProgramsPage(
                                 state, machine, palette, model.busy, bottom,
@@ -168,7 +168,9 @@ internal fun CncProgramLibraryScreen(
                                 onFavorite = { model.toggleFavorite(it.machine, it.program) }
                             )
                             LibraryTab.AUDIT -> CncAuditPage(
-                                state, machine, palette, bottom,
+                                state, machine, palette, bottom, model.busy,
+                                onImport = { importFile(machine) },
+                                onDemo = { model.loadDemo(machine) },
                                 onOpen = { detail = it },
                                 onCompare = { comparison = it }
                             )
@@ -207,7 +209,7 @@ internal fun CncProgramLibraryScreen(
         )
         AnimatedVisibility(
             visible = showDock,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = CncLibraryGutter, vertical = 10.dp),
             enter = fadeIn(),
             exit = fadeOut()
         ) {

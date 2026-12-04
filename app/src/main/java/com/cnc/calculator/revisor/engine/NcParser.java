@@ -21,14 +21,19 @@ public final class NcParser {
 
     private static final Pattern PROG_HEADER = Pattern.compile("^\\s*[Oo](\\d{1,5})(?:\\s|$|\\(|;).*");
     private static final Pattern COMMENT_PAT = Pattern.compile("\\(([^)]*)\\)");
-    private static final Pattern TOOL_PAT = Pattern.compile("\\bT(\\d{3,4})\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern G_CYCLE_PAT = Pattern.compile("\\bG(70|71|72|74|75|76|83|84|32|96|97|54|55|56|57|58|59)\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern MOTION_PAT = Pattern.compile("\\b(G0?0|G0?1|G0?2|G0?3|G70|G71|G72|G74|G75|G76|G83|G84|G32|T\\d{3,4}|G65|M98|M97)\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SUBCALL_PAT = Pattern.compile("\\b(?:G65|M98)\\b[^\\n]*?\\bP(\\d{1,5})\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern X_VAL_PAT = Pattern.compile("\\bX(-?\\d+(?:\\.\\d*)?)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern Z_VAL_PAT = Pattern.compile("\\bZ(-?\\d+(?:\\.\\d*)?)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern F_VAL_PAT = Pattern.compile("\\bF(\\d+(?:\\.\\d*)?)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern OP_PAT = Pattern.compile("(?:OPER\\.?\\s*|OP\\.?\\s*|ОPER\\.?\\s*)(\\d)|(\\d)\\s*(?:OP|0P|ОП)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOOL_PAT = Pattern.compile("(?<![A-Z])T(\\d{1,4})(?![\\d.])");
+    private static final Pattern G_CYCLE_PAT = Pattern.compile("(?<![A-Z])G(70|71|72|74|75|76|83|84|32|96|97|54|55|56|57|58|59)(?![\\d.])");
+    private static final Pattern MOTION_PAT = Pattern.compile("(?<![A-Z])(G0?[0-3]|G70|G71|G72|G74|G75|G76|G83|G84|G32|T\\d{1,4}|G65|M98|M97)(?![\\d.])");
+    private static final Pattern SUBCALL_PAT = Pattern.compile("(?<![A-Z])(?:G65|M98)(?![\\d.]).*?(?<![A-Z])P(\\d{1,5})(?![\\d.])");
+    private static final Pattern X_VAL_PAT = Pattern.compile("(?<![A-Z])X(-?\\d+(?:\\.\\d*)?)");
+    private static final Pattern Z_VAL_PAT = Pattern.compile("(?<![A-Z])Z(-?\\d+(?:\\.\\d*)?)");
+    private static final Pattern F_VAL_PAT = Pattern.compile("(?<![A-Z])F(\\d+(?:\\.\\d*)?)");
+    private static final Pattern PROGRAM_END = Pattern.compile("(?<![A-Z])M(?:30|0?2)(?![\\d.])");
+    private static final Pattern LOOP_END = Pattern.compile("(?<![A-Z])M99(?![\\d.])");
+    private static final Pattern OP_PAT = Pattern.compile(
+            "(?<!\\p{L})(?:OP(?:ER(?:ATION)?)?|ОП(?:ЕРАЦИЯ)?|УСТАНОВ(?:КА)?|УСТ|SETUP)[\\s.№:_-]*0*(\\d{1,3})(?!\\d)"
+                    + "|(?<!\\d)0*(\\d{1,3})[\\s._-]*(?:OP|0P|ОП|УСТ)(?!\\p{L})",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private NcParser() {}
 
@@ -119,6 +124,19 @@ public final class NcParser {
 
         p.title = extractTitle(lines);
         parseTitleMetadata(p);
+        if (p.operationTag.isEmpty()) {
+            for (String line : lines) {
+                Matcher comment = COMMENT_PAT.matcher(line);
+                while (comment.find() && p.operationTag.isEmpty()) {
+                    p.operationTag = operationIn(comment.group(1));
+                }
+                int semicolon = line.indexOf(';');
+                if (p.operationTag.isEmpty() && semicolon >= 0) {
+                    p.operationTag = operationIn(line.substring(semicolon + 1));
+                }
+                if (!p.operationTag.isEmpty()) break;
+            }
+        }
 
         boolean seenM30 = false;
         boolean hasAnyActionBeforeM30 = false;
@@ -139,8 +157,8 @@ public final class NcParser {
 
             if (codeOnly.isEmpty()) continue;
 
-            boolean isEndLine = codeOnly.matches(".*\\bM(30|02)\\b.*");
-            boolean isLoopEnd = codeOnly.matches(".*\\bM99\\b.*");
+            boolean isEndLine = PROGRAM_END.matcher(codeOnly).find();
+            boolean isLoopEnd = LOOP_END.matcher(codeOnly).find();
             if (isLoopEnd && !seenM30) {
                 p.isAutoLoop = true;
             }
@@ -279,16 +297,9 @@ public final class NcParser {
 
         p.isNewVariant = t.contains("NOV") || t.contains("NEW") || t.contains("НОВ");
 
-        Matcher opm = OP_PAT.matcher(t);
-        if (opm.find()) {
-            String op = opm.group(1) != null ? opm.group(1) : opm.group(2);
-            p.operationTag = op != null ? op : "";
-        } else {
-            p.operationTag = "";
-        }
+        p.operationTag = operationIn(t);
 
-        String cleaned = t
-                .replaceAll("(?:OPER\\.?\\s*\\d+|\\b\\d\\s*(?:OP|0P|ОП)\\.?|\\bOP\\.?\\s*\\d+)", " ")
+        String cleaned = stripOperationLabel(t)
                 .replaceAll("\\b(NOVAJ|NOVAIJ|NOV\\s*VARIANT|NOV|BAZA\\s*\\d*|BASE|S\\s*PRUTKA|IZ\\s*ZAGOTOVOK|POSLE\\s*FREZ|REZBA|BEZ\\s*TIRE)\\b", " ")
                 .trim();
 
@@ -308,6 +319,16 @@ public final class NcParser {
             digits = digits.substring(1);
         }
         p.drawingDigits = digits;
+    }
+
+    static String stripOperationLabel(String label) {
+        return OP_PAT.matcher(label).replaceAll(" ");
+    }
+
+    private static String operationIn(String label) {
+        Matcher op = OP_PAT.matcher(label);
+        if (!op.find()) return "";
+        return op.group(1) != null ? op.group(1) : op.group(2);
     }
 
     private static String stripComments(String line) {
