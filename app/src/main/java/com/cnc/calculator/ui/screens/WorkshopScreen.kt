@@ -85,14 +85,12 @@ fun WorkshopScreen(
     hapticsEnabled: Boolean,
     keepScreenOn: Boolean,
     liquidGlassEnabled: Boolean,
-    defaultPrecision: Int,
     isRadiansDefault: Boolean,
     charAnimationEnabled: Boolean,
     highlightOperatorsEnabled: Boolean,
     thousandsSeparatorEnabled: Boolean,
     tooltipsEnabled: Boolean,
     defaultCncBrandName: String,
-    defaultSpindleMaxRpm: Int,
     workshopFavorites: Set<WorkshopModuleId>,
     favoriteThreads: List<String>,
     onToggleDarkTheme: (Boolean) -> Unit,
@@ -102,14 +100,11 @@ fun WorkshopScreen(
     onToggleHaptics: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleLiquidGlass: (Boolean) -> Unit,
-    onChangePrecision: (Int) -> Unit,
     onToggleRadiansDefault: (Boolean) -> Unit,
     onToggleCharAnimation: (Boolean) -> Unit,
     onToggleHighlightOperators: (Boolean) -> Unit,
     onToggleThousandsSeparator: (Boolean) -> Unit,
     onToggleTooltips: (Boolean) -> Unit,
-    onChangeDefaultCncBrand: (String) -> Unit,
-    onChangeDefaultSpindleMaxRpm: (Int) -> Unit,
     onClearCalcHistory: () -> Unit,
     onResetSettings: () -> Unit,
     onToggleWorkshopFavorite: (WorkshopModuleId) -> Boolean,
@@ -433,14 +428,11 @@ fun WorkshopScreen(
                 hapticsEnabled = hapticsEnabled,
                 keepScreenOn = keepScreenOn,
                 liquidGlassEnabled = liquidGlassEnabled,
-                defaultPrecision = defaultPrecision,
                 isRadiansDefault = isRadiansDefault,
                 charAnimationEnabled = charAnimationEnabled,
                 highlightOperatorsEnabled = highlightOperatorsEnabled,
                 thousandsSeparatorEnabled = thousandsSeparatorEnabled,
                 tooltipsEnabled = tooltipsEnabled,
-                defaultCncBrandName = defaultCncBrandName,
-                defaultSpindleMaxRpm = defaultSpindleMaxRpm,
                 onToggleDarkTheme = onToggleDarkTheme,
                 onChangeAccentColor = onChangeAccentColor,
                 onToggleSound = onToggleSound,
@@ -448,14 +440,11 @@ fun WorkshopScreen(
                 onToggleHaptics = onToggleHaptics,
                 onToggleKeepScreenOn = onToggleKeepScreenOn,
                 onToggleLiquidGlass = onToggleLiquidGlass,
-                onChangePrecision = onChangePrecision,
                 onToggleRadiansDefault = onToggleRadiansDefault,
                 onToggleCharAnimation = onToggleCharAnimation,
                 onToggleHighlightOperators = onToggleHighlightOperators,
                 onToggleThousandsSeparator = onToggleThousandsSeparator,
                 onToggleTooltips = onToggleTooltips,
-                onChangeDefaultCncBrand = onChangeDefaultCncBrand,
-                onChangeDefaultSpindleMaxRpm = onChangeDefaultSpindleMaxRpm,
                 onClearCalcHistory = {
                     onClearCalcHistory()
                     toastController?.showToast("История калькулятора очищена")
@@ -683,14 +672,11 @@ private fun AppSettingsDialog(
     hapticsEnabled: Boolean,
     keepScreenOn: Boolean,
     liquidGlassEnabled: Boolean,
-    defaultPrecision: Int,
     isRadiansDefault: Boolean,
     charAnimationEnabled: Boolean,
     highlightOperatorsEnabled: Boolean,
     thousandsSeparatorEnabled: Boolean,
     tooltipsEnabled: Boolean,
-    defaultCncBrandName: String,
-    defaultSpindleMaxRpm: Int,
     onToggleDarkTheme: (Boolean) -> Unit,
     onChangeAccentColor: (Int) -> Unit,
     onToggleSound: (Boolean) -> Unit,
@@ -698,14 +684,11 @@ private fun AppSettingsDialog(
     onToggleHaptics: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleLiquidGlass: (Boolean) -> Unit,
-    onChangePrecision: (Int) -> Unit,
     onToggleRadiansDefault: (Boolean) -> Unit,
     onToggleCharAnimation: (Boolean) -> Unit,
     onToggleHighlightOperators: (Boolean) -> Unit,
     onToggleThousandsSeparator: (Boolean) -> Unit,
     onToggleTooltips: (Boolean) -> Unit,
-    onChangeDefaultCncBrand: (String) -> Unit,
-    onChangeDefaultSpindleMaxRpm: (Int) -> Unit,
     onClearCalcHistory: () -> Unit,
     onResetSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -899,43 +882,7 @@ private fun AppSettingsDialog(
                     )
                 }
 
-                // Section 4: CNC & Workshop Defaults
-                WsCard(palette) {
-                    Text("Параметры ЧПУ и Мастерской", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.accent)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Точность округления расчётов", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(2, 3, 4).forEach { digits ->
-                            WsChip("$digits знака", defaultPrecision == digits, palette, { onChangePrecision(digits) }, Modifier.weight(1f))
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
-                    Spacer(Modifier.height(8.dp))
-                    Text("Стойка ЧПУ по умолчанию (вкладка «ЧПУ»)", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        CncControllerBrand.entries.forEach { b ->
-                            WsChip(b.title, defaultCncBrandName == b.name, palette, { onChangeDefaultCncBrand(b.name) })
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
-                    Spacer(Modifier.height(8.dp))
-                    Text("Лимит оборотов G50 по умолчанию (об/мин)", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1200, 2500, 4000, 6000).forEach { rpm ->
-                            WsChip("$rpm", defaultSpindleMaxRpm == rpm, palette, { onChangeDefaultSpindleMaxRpm(rpm) }, Modifier.weight(1f))
-                        }
-                    }
-                }
-
-                // Section 5: Data & Reset
+                // Section 4: Data & Reset
                 WsCard(palette) {
                     Text("Данные и сброс", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
                     Spacer(Modifier.height(8.dp))
