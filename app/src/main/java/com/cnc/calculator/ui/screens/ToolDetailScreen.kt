@@ -2,11 +2,13 @@ package com.cnc.calculator.ui.screens
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,22 +32,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cnc.calculator.data.CurrencyRateRepository
 import com.cnc.calculator.data.SavedCurrencyRates
+import com.cnc.calculator.data.ToolsPrefsStorage
 import com.cnc.calculator.logic.ConverterLogic
 import com.cnc.calculator.logic.MathEvaluator
 import com.cnc.calculator.logic.ToolsMathEngine
@@ -54,9 +70,13 @@ import com.cnc.calculator.model.UnitDef
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.clearFocusOnKeyboardDismiss
 import com.cnc.calculator.ui.theme.*
+import java.time.Instant
 import java.time.LocalDate
 import java.time.Period
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +152,7 @@ fun ToolDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (isFavorite) {
-                    StarFilledIcon(color = androidx.compose.ui.graphics.Color(0xFFF0B418), modifier = Modifier.size(22.dp))
+                    StarFilledIcon(color = Color(0xFFF0B418), modifier = Modifier.size(22.dp))
                 } else {
                     StarOutlineIcon(color = TextSecondary, modifier = Modifier.size(22.dp))
                 }
@@ -161,14 +181,36 @@ fun ToolDetailScreen(
 // =========================================================================
 // 1. EXTENDED UNIT & CURRENCY CONVERTER BODY (12 converters)
 // =========================================================================
+private val currencyRateDateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ROOT)
+private val currencyRateUpdateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", Locale.ROOT)
+    .withZone(ZoneId.of("Europe/Moscow"))
+
 @Composable
 private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
-    var topIdx by rememberSaveable(toolId) { mutableIntStateOf(0) }
-    var botIdx by rememberSaveable(toolId) { mutableIntStateOf(1.coerceAtMost(units.lastIndex)) }
-    var inputStr by rememberSaveable(toolId) { mutableStateOf("1") }
-
     val isCurrency = toolId == ToolId.FIN_CURRENCY
     val context = LocalContext.current
+    val prefs = remember(context, isCurrency) {
+        if (isCurrency) ToolsPrefsStorage(context) else null
+    }
+    val savedInput = remember(prefs) { prefs?.loadCurrencyConverterInput() }
+    var topIdx by rememberSaveable(toolId) {
+        val savedIndex = units.indexOfFirst { it.id == savedInput?.fromId }
+        mutableIntStateOf(savedIndex.coerceAtLeast(0))
+    }
+    var botIdx by rememberSaveable(toolId) {
+        val savedIndex = units.indexOfFirst { it.id == savedInput?.toId }
+        mutableIntStateOf(if (savedIndex >= 0) savedIndex else 1.coerceAtMost(units.lastIndex))
+    }
+    var inputStr by rememberSaveable(toolId) { mutableStateOf(savedInput?.amount ?: "1") }
+
+    fun saveCurrencyInput() {
+        prefs?.saveCurrencyConverterInput(
+            fromId = units[topIdx.coerceIn(units.indices)].id,
+            toId = units[botIdx.coerceIn(units.indices)].id,
+            amount = inputStr
+        )
+    }
+
     val repository = remember(context, isCurrency) {
         if (isCurrency) CurrencyRateRepository(context.applicationContext) else null
     }
@@ -216,14 +258,21 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
         label = "Из",
         units = units,
         selectedIdx = topIdx,
-        onSelect = { topIdx = it }
+        isCurrency = isCurrency,
+        onSelect = {
+            topIdx = it
+            saveCurrencyInput()
+        }
     )
 
     ToolInputCard(
         label = "Значение (${fromUnit.symbol})",
         value = inputStr,
         keyboardType = if (toolId == ToolId.UNIT_TEMPERATURE) KeyboardType.Text else KeyboardType.Decimal,
-        onValueChange = { inputStr = it }
+        onValueChange = {
+            inputStr = it
+            saveCurrencyInput()
+        }
     )
     if (toolId == ToolId.UNIT_TEMPERATURE) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,6 +305,7 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
                     val tmp = topIdx
                     topIdx = botIdx
                     botIdx = tmp
+                    saveCurrencyInput()
                 }
                 .padding(horizontal = 18.dp, vertical = 8.dp)
         ) {
@@ -267,7 +317,11 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
         label = "В",
         units = units,
         selectedIdx = botIdx,
-        onSelect = { botIdx = it }
+        isCurrency = isCurrency,
+        onSelect = {
+            botIdx = it
+            saveCurrencyInput()
+        }
     )
 
     ToolResultCard(
@@ -278,7 +332,10 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
     )
 
     if (isCurrency) {
-        val date = savedRates?.rates?.date?.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+        val date = savedRates?.rates?.date?.format(currencyRateDateFormat)
+        val updatedAt = savedRates?.fetchedAt?.takeIf { it > 0L }?.let {
+            currencyRateUpdateFormat.format(Instant.ofEpochMilli(it))
+        }
         Text(
             text = when {
                 rateError && date != null -> "Нет обновления. Сохранённый курс Банка России на $date"
@@ -292,7 +349,85 @@ private fun ExtendedUnitConverterBody(toolId: ToolId, units: List<UnitDef>) {
             color = TextSecondary,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
+        if (updatedAt != null) {
+            Text(
+                text = "Последнее обновление: $updatedAt МСК",
+                fontSize = 12.sp,
+                color = TextSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
         TextButton(onClick = { rateRefresh++ }, enabled = !loadingRates) { Text("Обновить курс") }
+    }
+}
+
+private val currencyFlags = mapOf(
+    "rub" to "🇷🇺",
+    "usd" to "🇺🇸",
+    "eur" to "🇪🇺",
+    "cny" to "🇨🇳",
+    "gbp" to "🇬🇧",
+    "kzt" to "🇰🇿",
+    "byn" to "🇧🇾",
+    "try" to "🇹🇷",
+    "aed" to "🇦🇪"
+)
+
+private val currencyIconColors = mapOf(
+    "rub" to Color(0xFF587CE0),
+    "usd" to Color(0xFF22946D),
+    "eur" to Color(0xFF8663CB),
+    "cny" to Color(0xFFCE515C),
+    "gbp" to Color(0xFFAB5B93),
+    "kzt" to Color(0xFF159A98),
+    "byn" to Color(0xFF718C3D),
+    "try" to Color(0xFFCB6A42),
+    "aed" to Color(0xFFB88A33)
+)
+
+@Composable
+private fun ToolUnitLabel(
+    unit: UnitDef,
+    isCurrency: Boolean,
+    color: Color,
+    fontWeight: FontWeight,
+    fontSize: TextUnit = TextUnit.Unspecified
+) {
+    val flag = if (isCurrency) currencyFlags[unit.id] else null
+    val label = buildAnnotatedString {
+        append(unit.name)
+        if (flag != null) {
+            append('\u00A0')
+            withStyle(SpanStyle(fontSize = 13.sp)) { append(flag) }
+        } else if (!isCurrency) {
+            append(" (${unit.symbol})")
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (isCurrency) {
+            val accent = currencyIconColors[unit.id] ?: AccentBlue
+            val contrast = if (AppThemeState.isDark) Color.White else Color.Black
+            val iconSize = with(LocalDensity.current) { 22.sp.toDp().coerceAtLeast(22.dp) }
+            Box(
+                modifier = Modifier
+                    .size(iconSize)
+                    .background(lerp(SurfaceWhite, accent, 0.18f), CircleShape)
+                    .border(1.dp, accent.copy(alpha = 0.52f), CircleShape)
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = unit.symbol,
+                    color = lerp(accent, contrast, 0.42f),
+                    fontSize = if (unit.symbol.length == 1) 13.sp else 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.width(7.dp))
+        }
+        Text(label, color = color, fontWeight = fontWeight, fontSize = fontSize)
     }
 }
 
@@ -301,6 +436,7 @@ private fun ToolUnitSelectorCard(
     label: String,
     units: List<UnitDef>,
     selectedIdx: Int,
+    isCurrency: Boolean,
     onSelect: (Int) -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -316,14 +452,20 @@ private fun ToolUnitSelectorCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(label, fontSize = 12.sp, color = TextMuted)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text("${selected.name} (${selected.symbol})", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                ToolUnitLabel(
+                    unit = selected,
+                    isCurrency = isCurrency,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp
+                )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             SmallDropdownTriangle(color = TextSecondary, sizeDp = 10.dp)
         }
 
@@ -335,8 +477,9 @@ private fun ToolUnitSelectorCard(
             units.forEachIndexed { idx, u ->
                 DropdownMenuItem(
                     text = {
-                        Text(
-                            text = "${u.name} (${u.symbol})",
+                        ToolUnitLabel(
+                            unit = u,
+                            isCurrency = isCurrency,
                             color = if (idx == selectedIdx) AccentGreen else TextPrimary,
                             fontWeight = if (idx == selectedIdx) FontWeight.SemiBold else FontWeight.Normal
                         )
@@ -664,7 +807,11 @@ private fun GeoShapesTool() {
     var p2 by rememberSaveable { mutableStateOf("6") }
     var p3 by rememberSaveable { mutableStateOf("8") }
 
-    ModeChipsRow(shapes, shapeIdx) { shapeIdx = it }
+    ModeChipsRow(
+        items = shapes,
+        selectedIndex = shapeIdx,
+        itemIcon = { index, selected -> ShapeTabIcon(index, selected) }
+    ) { shapeIdx = it }
     val v1 = parseD(p1); val v2 = parseD(p2); val v3 = parseD(p3)
 
     when (shapeIdx) {
@@ -709,6 +856,93 @@ private fun GeoShapesTool() {
 }
 
 @Composable
+private fun ShapeTabIcon(index: Int, selected: Boolean) {
+    val outline = if (selected) AccentGreenPressedText else TextSecondary
+    val fill = outline.copy(alpha = if (selected) 0.18f else 0.10f)
+
+    Canvas(modifier = Modifier.size(36.dp, 30.dp)) {
+        val w = size.width
+        val h = size.height
+        val shape = Path().apply {
+            when (index) {
+                0 -> addOval(Rect(w * 0.19f, h * 0.13f, w * 0.81f, h * 0.87f))
+                1 -> addRect(Rect(w * 0.12f, h * 0.23f, w * 0.88f, h * 0.77f))
+                2 -> {
+                    moveTo(w * 0.50f, h * 0.13f)
+                    lineTo(w * 0.87f, h * 0.83f)
+                    lineTo(w * 0.13f, h * 0.83f)
+                    close()
+                }
+                else -> {
+                    moveTo(w * 0.30f, h * 0.23f)
+                    lineTo(w * 0.70f, h * 0.23f)
+                    lineTo(w * 0.89f, h * 0.77f)
+                    lineTo(w * 0.11f, h * 0.77f)
+                    close()
+                }
+            }
+        }
+        drawPath(shape, color = fill)
+        drawPath(shape, color = outline, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun BodyTabIcon(index: Int, selected: Boolean) {
+    val outline = if (selected) AccentGreenPressedText else TextSecondary
+    val fill = outline.copy(alpha = if (selected) 0.18f else 0.10f)
+
+    Canvas(modifier = Modifier.size(36.dp, 30.dp)) {
+        val silhouette = Path()
+        val edges = Path()
+        when (index) {
+            0 -> {
+                silhouette.moveTo(8f, 7f)
+                silhouette.cubicTo(8f, 1f, 28f, 1f, 28f, 7f)
+                silhouette.lineTo(28f, 23f)
+                silhouette.cubicTo(28f, 29f, 8f, 29f, 8f, 23f)
+                silhouette.close()
+                edges.moveTo(8f, 7f)
+                edges.cubicTo(8f, 13f, 28f, 13f, 28f, 7f)
+            }
+            1 -> {
+                silhouette.moveTo(18f, 3f)
+                silhouette.lineTo(29f, 23f)
+                silhouette.cubicTo(29f, 29f, 7f, 29f, 7f, 23f)
+                silhouette.close()
+                edges.moveTo(7f, 23f)
+                edges.cubicTo(7f, 18f, 29f, 18f, 29f, 23f)
+            }
+            2 -> {
+                silhouette.addOval(Rect(6f, 3f, 30f, 27f))
+                edges.addOval(Rect(6f, 10.5f, 30f, 19.5f))
+                edges.addOval(Rect(12.5f, 3f, 23.5f, 27f))
+            }
+            else -> {
+                silhouette.moveTo(18f, 3f)
+                silhouette.lineTo(30f, 9f)
+                silhouette.lineTo(30f, 21f)
+                silhouette.lineTo(18f, 27f)
+                silhouette.lineTo(6f, 21f)
+                silhouette.lineTo(6f, 9f)
+                silhouette.close()
+                edges.moveTo(6f, 9f)
+                edges.lineTo(18f, 15f)
+                edges.lineTo(30f, 9f)
+                edges.moveTo(18f, 15f)
+                edges.lineTo(18f, 27f)
+            }
+        }
+
+        scale(size.width / 36f, size.height / 30f, pivot = Offset.Zero) {
+            drawPath(silhouette, color = fill)
+            drawPath(silhouette, color = outline, style = Stroke(width = 1.8f, join = StrokeJoin.Round))
+            drawPath(edges, color = outline.copy(alpha = 0.78f), style = Stroke(width = 1.3f, join = StrokeJoin.Round))
+        }
+    }
+}
+
+@Composable
 private fun GeoBodiesTool() {
     val bodies = listOf("Цилиндр", "Конус", "Сфера", "Куб / Блок")
     var idx by rememberSaveable { mutableIntStateOf(0) }
@@ -716,7 +950,11 @@ private fun GeoBodiesTool() {
     var p2 by rememberSaveable { mutableStateOf("20") }
     var p3 by rememberSaveable { mutableStateOf("15") }
 
-    ModeChipsRow(bodies, idx) { idx = it }
+    ModeChipsRow(
+        items = bodies,
+        selectedIndex = idx,
+        itemIcon = { index, selected -> BodyTabIcon(index, selected) }
+    ) { idx = it }
     val v1 = parseD(p1); val v2 = parseD(p2); val v3 = parseD(p3)
 
     when (idx) {
@@ -1188,7 +1426,12 @@ private fun parseD(s: String): Double =
 private fun fmt(v: Double, digits: Int = 4): String = MathEvaluator.formatNumber(v, digits)
 
 @Composable
-private fun ModeChipsRow(items: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+private fun ModeChipsRow(
+    items: List<String>,
+    selectedIndex: Int,
+    itemIcon: (@Composable (Int, Boolean) -> Unit)? = null,
+    onSelect: (Int) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.chunked(2).forEachIndexed { rowIdx, pair ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1201,18 +1444,30 @@ private fun ModeChipsRow(items: List<String>, selectedIndex: Int, onSelect: (Int
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) AccentGreenTint else SurfaceWhite)
                             .border(1.dp, if (selected) AccentGreen else DividerLight, RoundedCornerShape(14.dp))
-                            .clickable { onSelect(idx) }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            .then(
+                                if (itemIcon == null) {
+                                    Modifier.clickable { onSelect(idx) }
+                                } else {
+                                    Modifier.selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
+                                }
+                            )
+                            .padding(horizontal = 10.dp, vertical = if (itemIcon == null) 9.dp else 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = label,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) AccentGreenPressedText else TextPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (itemIcon != null) {
+                                itemIcon(idx, selected)
+                            }
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) AccentGreenPressedText else TextPrimary,
+                                textAlign = TextAlign.Center,
+                                lineHeight = if (itemIcon == null) TextUnit.Unspecified else 16.sp,
+                                maxLines = if (itemIcon == null) 1 else 2
+                            )
+                        }
                     }
                 }
                 if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))

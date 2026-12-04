@@ -4,6 +4,8 @@ import android.content.Context
 import com.cnc.calculator.model.ToolId
 import com.cnc.calculator.model.WorkshopModuleId
 
+internal data class CurrencyConverterInput(val fromId: String?, val toId: String?, val amount: String)
+
 class ToolsPrefsStorage(context: Context) {
     private val appContext = context.applicationContext
     private val prefs by lazy {
@@ -62,6 +64,20 @@ class ToolsPrefsStorage(context: Context) {
         prefs.edit().putString(KEY_RECENTS, joined).apply()
     }
 
+
+    internal fun loadCurrencyConverterInput(): CurrencyConverterInput = CurrencyConverterInput(
+        fromId = prefs.getString(KEY_CURRENCY_FROM, null),
+        toId = prefs.getString(KEY_CURRENCY_TO, null),
+        amount = prefs.getString(KEY_CURRENCY_AMOUNT, "1") ?: "1"
+    )
+
+    internal fun saveCurrencyConverterInput(fromId: String, toId: String, amount: String) {
+        prefs.edit()
+            .putString(KEY_CURRENCY_FROM, fromId)
+            .putString(KEY_CURRENCY_TO, toId)
+            .putString(KEY_CURRENCY_AMOUNT, amount)
+            .apply()
+    }
 
     fun loadDarkTheme(): Boolean {
         return prefs.getBoolean(KEY_DARK_THEME, false)
@@ -142,6 +158,9 @@ class ToolsPrefsStorage(context: Context) {
         private const val KEY_FAVORITES_V1 = "favorite_tools_v1"
         private const val KEY_FAVORITE_PAGES_V2 = "favorite_pages_v2"
         private const val KEY_RECENTS = "recent_tools_v1"
+        private const val KEY_CURRENCY_FROM = "currency_from"
+        private const val KEY_CURRENCY_TO = "currency_to"
+        private const val KEY_CURRENCY_AMOUNT = "currency_amount"
         private const val KEY_DARK_THEME = "app_dark_theme_v1"
         private const val KEY_WORKSHOP_FAVS = "workshop_favorites_v1"
         private const val KEY_FAVORITE_THREADS = "workshop_favorite_threads_v1"
