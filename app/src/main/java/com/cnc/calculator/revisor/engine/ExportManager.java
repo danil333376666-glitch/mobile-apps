@@ -54,7 +54,7 @@ public final class ExportManager {
 
     public static String buildCompactDigest(AnalysisReport report) {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== ВЫЖИМКА РЕВИЗОРА ЧПУ ===\n");
+        sb.append("=== СВОДКА ПО ПРОГРАММАМ ЧПУ ===\n");
         sb.append("Файл: ").append(report.fileName).append("\n");
         sb.append("Программ: ").append(report.programs.size()).append("\n\n");
         for (CncProgram p : report.programs) {
