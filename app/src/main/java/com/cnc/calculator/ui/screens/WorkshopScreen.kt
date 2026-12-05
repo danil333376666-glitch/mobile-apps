@@ -21,6 +21,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -140,6 +143,8 @@ fun WorkshopScreen(
 
     val scope = rememberCoroutineScope()
     val cncListState = rememberLazyListState()
+    // Keep vertical drags on non-scrollable parts of a page from starting a tab swipe.
+    val verticalDragFallback = rememberDraggableState { }
     val tabs = WorkshopBottomTab.entries
     val selectedTab = tabs[pagerState.settledPage]
     val pagePosition = remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } }
@@ -150,6 +155,7 @@ fun WorkshopScreen(
     var pendingFavoriteThreadKey by remember { mutableStateOf<String?>(null) }
     val isCncInnerOpen = activeCncTile != null
     val hasDetail = activeModule != null || isCncInnerOpen || showSettingsDialog
+    val canSwipeTabs = isOpen && !hasDetail
     val canOpenPageContent = isOpen && !pagerState.isScrollInProgress
 
     SideEffect {
@@ -226,9 +232,14 @@ fun WorkshopScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = if (hideBottomDock) 0.dp else workshopDockHeight + workshopDockPadding * 2)
-                    .clipToBounds(),
+                    .clipToBounds()
+                    .draggable(
+                        state = verticalDragFallback,
+                        orientation = Orientation.Vertical,
+                        enabled = canSwipeTabs
+                    ),
                 flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = workshopPageAnimation),
-                userScrollEnabled = isOpen && !hasDetail
+                userScrollEnabled = canSwipeTabs
             ) { page ->
                 val tab = tabs[page]
                 Column(
