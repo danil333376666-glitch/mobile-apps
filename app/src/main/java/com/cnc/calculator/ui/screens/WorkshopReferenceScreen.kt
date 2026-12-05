@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
@@ -40,7 +42,11 @@ import com.cnc.calculator.ui.screens.workshop.workshopPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
+internal fun WorkshopReferenceTab(
+    isDarkTheme: Boolean,
+    modifier: Modifier,
+    onTabStripPositioned: (LayoutCoordinates) -> Unit
+) {
     val palette = workshopPalette(isDarkTheme)
     val categories = ReferenceCategory.entries
     val tabs = remember { categories.filterNot { it == ReferenceCategory.SHOP_PRACTICE } }
@@ -81,7 +87,7 @@ internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
         val selected = tabs.indexOf(category)
         SecondaryScrollableTabRow(
             selectedTabIndex = selected,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onGloballyPositioned(onTabStripPositioned),
             containerColor = Color.Transparent,
             edgePadding = 12.dp,
             indicator = { TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(selected), color = palette.accent) },
