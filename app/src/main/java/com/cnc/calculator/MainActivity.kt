@@ -23,14 +23,12 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -101,8 +99,7 @@ class MainActivity : ComponentActivity() {
                 val latestActiveTool by rememberUpdatedState(activeTool)
                 var isWorkshopInnerOpen by remember { mutableStateOf(false) }
                 val latestWsInnerOpen by rememberUpdatedState(isWorkshopInnerOpen)
-                var workshopTab by remember { mutableStateOf(WorkshopBottomTab.HOME) }
-                var referenceContent by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val workshopPagerState = rememberPagerState { WorkshopBottomTab.entries.size }
 
                 // Staged progressive pre-warming so cold startup stays instant
                 var isPanelsWarm by remember { mutableStateOf(false) }
@@ -132,6 +129,7 @@ class MainActivity : ComponentActivity() {
                 val converterProgress = remember { Animatable(0f) }
                 val toolsCatalogProgress = remember { Animatable(0f) }
                 val workshopProgress = remember { Animatable(0f) }
+                val workshopReady by remember { derivedStateOf { workshopProgress.value >= 0.99f } }
 
 
                 LaunchedEffect(uiState.isDarkTheme) {
@@ -333,11 +331,12 @@ class MainActivity : ComponentActivity() {
                                         return@awaitEachGesture
                                     }
 
-                                    // Keep drags in the reference tabs and pager, including at their scroll limits.
-                                    val reference = referenceContent
-                                    if (workshopProgress.value > 0.05f && reference?.isAttached == true &&
-                                        reference.boundsInRoot().contains(down.position)
-                                    ) {
+                                    val workshopAtDown = workshopProgress.value
+                                    val canCloseWorkshopFromHome = workshopAtDown >= 0.99f &&
+                                        !latestWsInnerOpen &&
+                                        workshopPagerState.settledPage == WorkshopBottomTab.HOME.ordinal &&
+                                        !workshopPagerState.isScrollInProgress
+                                    if (workshopAtDown > 0.05f && !canCloseWorkshopFromHome) {
                                         return@awaitEachGesture
                                     }
 
@@ -352,6 +351,7 @@ class MainActivity : ComponentActivity() {
                                     val screenH = size.height.toFloat().coerceAtLeast(1f)
                                     val dragDistX = screenW * 0.48f
                                     val dragDistY = screenH * 0.30f
+                                    val gestureSlop = if (canCloseWorkshopFromHome) viewConfiguration.touchSlop else touchSlopPx
 
                                     var mode = ActiveGestureMode.NONE
                                     var liveProgress = 0f
@@ -424,7 +424,7 @@ class MainActivity : ComponentActivity() {
                                         val totalDy = pos.y - startPos.y
 
                                         if (mode == ActiveGestureMode.NONE) {
-                                            if (hypot(totalDx, totalDy) > touchSlopPx) {
+                                            if (hypot(totalDx, totalDy) > gestureSlop) {
                                                 val isHorizontal = abs(totalDx) > abs(totalDy) * 1.15f
                                                 val isVertical = abs(totalDy) > abs(totalDx) * 1.15f
 
@@ -438,11 +438,13 @@ class MainActivity : ComponentActivity() {
                                                     startPos.y > screenH * 0.10f &&
                                                     startPos.y < screenH * 0.42f
 
-                                                if (isHorizontal && curConv < 0.05f && !scrollingLongDisplay) {
+                                                if (canCloseWorkshopFromHome && (isVertical || (isHorizontal && totalDx < 0f))) {
+                                                    return@awaitEachGesture
+                                                }
+
+                                                if (isHorizontal && curConv < 0.05f && (canCloseWorkshopFromHome || !scrollingLongDisplay)) {
                                                     if (curWs > 0.05f) {
-                                                        val canSwipeCloseWorkshop =
-                                                            workshopTab == WorkshopBottomTab.HOME && totalDx > 0f
-                                                        if (!latestWsInnerOpen && (canSwipeCloseWorkshop || curWs < 0.99f)) {
+                                                        if (canCloseWorkshopFromHome && totalDx > 0f) {
                                                             transitionJob?.cancel()
                                                             tooltipController.dismissImmediately()
                                                             clipboardController.dismiss()
@@ -576,6 +578,11 @@ class MainActivity : ComponentActivity() {
                                                     ActiveGestureMode.WORKSHOP_DRAG -> workshopProgress.snapTo(targetSnap)
                                                     ActiveGestureMode.NONE -> Unit
                                                 }
+                                            }
+                                        } else if (canCloseWorkshopFromHome) {
+                                            val afterChildren = awaitPointerEvent(pass = PointerEventPass.Final)
+                                            if (afterChildren.changes.any { it.id == pointerId && it.isConsumed }) {
+                                                return@awaitEachGesture
                                             }
                                         }
                                     }
@@ -787,8 +794,9 @@ class MainActivity : ComponentActivity() {
                                     }
                             ) {
                                 WorkshopScreen(
-                                    selectedTab = workshopTab,
-                                    onSelectTab = { workshopTab = it },
+                                    pagerState = workshopPagerState,
+                                    isOpen = workshopReady,
+                                    blurCache = blurCache,
                                     isDarkTheme = uiState.isDarkTheme,
                                     accentColorId = uiState.accentColorId,
                                     soundEnabled = uiState.soundEnabled,
@@ -820,11 +828,7 @@ class MainActivity : ComponentActivity() {
                                     onResetSettings = vm::resetAllSettings,
                                     onToggleWorkshopFavorite = vm::toggleWorkshopFavorite,
                                     onToggleFavoriteThread = vm::toggleFavoriteThread,
-                                    onInnerModuleOpenChange = { isWorkshopInnerOpen = it },
-                                    referenceContentModifier = Modifier.onGloballyPositioned {
-                                        referenceContent = it
-                                    },
-                                    onCloseWorkshop = { animateWorkshopTo(false) }
+                                    onInnerModuleOpenChange = { isWorkshopInnerOpen = it }
                                 )
 
                             }

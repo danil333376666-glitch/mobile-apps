@@ -146,7 +146,8 @@ fun WsNumberField(
     unit: String,
     palette: WorkshopPalette,
     modifier: Modifier = Modifier,
-    allowNegative: Boolean = false
+    allowNegative: Boolean = false,
+    wholeNumbersOnly: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     Column(modifier = modifier) {
@@ -174,6 +175,7 @@ fun WsNumberField(
             BasicTextField(
                 value = value,
                 onValueChange = { raw ->
+                    if (wholeNumbersOnly && raw.any { it == '.' || it == ',' || it == '-' }) return@BasicTextField
                     val filtered = buildString {
                         var hasDot = false
                         raw.forEachIndexed { idx, ch ->
@@ -191,7 +193,7 @@ fun WsNumberField(
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
+                    keyboardType = if (wholeNumbersOnly) KeyboardType.Number else KeyboardType.Decimal,
                     imeAction = ImeAction.Done
                 ),
                 keyboardActions = KeyboardActions(

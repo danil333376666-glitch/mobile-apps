@@ -268,7 +268,6 @@ private fun QuickCalcDetailHost(
     var mlDia by rememberSaveable { mutableStateOf("12") }; var mlVc by rememberSaveable { mutableStateOf("120") }; var mlZ by rememberSaveable { mutableStateOf("4") }; var mlFz by rememberSaveable { mutableStateOf("0.05") }
     var arcR by rememberSaveable { mutableStateOf("50") }; var arcAng by rememberSaveable { mutableStateOf("60") }
     var hrcStr by rememberSaveable { mutableStateOf("45") }
-    var btCycle by rememberSaveable { mutableStateOf("85") }; var btLoad by rememberSaveable { mutableStateOf("15") }; var btQty by rememberSaveable { mutableStateOf("120") }; var btSetup by rememberSaveable { mutableStateOf("25") }
 
     Column(modifier = Modifier.fillMaxSize().background(palette.bg)) {
         Row(
@@ -507,26 +506,7 @@ private fun QuickCalcDetailHost(
                         WsCard(palette) { Text("Введите твёрдость в рабочем диапазоне таблицы ASTM E140: от 20 до 68 HRC.", fontSize = 13.sp, color = palette.orange) }
                     }
                 }
-                QuickCalcMode.BATCH_TIME -> {
-                    WsCard(palette) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WsNumberField("Цикл программы", btCycle, { btCycle = it }, "сек", palette, Modifier.weight(1f))
-                            WsNumberField("Смена детали", btLoad, { btLoad = it }, "сек", palette, Modifier.weight(1f))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            WsNumberField("Партия", btQty, { btQty = it.filter { c -> c.isDigit() } }, "шт", palette, Modifier.weight(1f))
-                            WsNumberField("Наладка", btSetup, { btSetup = it }, "мин", palette, Modifier.weight(1f))
-                        }
-                    }
-                    QuickCalcEngine.calcBatchTime(parseWorkshopDouble(btCycle) ?: 0.0, parseWorkshopDouble(btLoad) ?: 0.0, btQty.toIntOrNull() ?: 0, parseWorkshopDouble(btSetup) ?: 0.0)?.let { res ->
-                        WsCard(palette) {
-                            WsKeyValueRow("Общее время партии", "${res.hours} ч ${res.remMinutes} мин", palette, palette.accent, true)
-                            WsKeyValueRow("Всего в минутах", "${MathEvaluator.formatNumber(res.totalMinutes, 1)} мин", palette)
-                            WsKeyValueRow("Производительность", "${MathEvaluator.formatNumber(res.partsPerHour, 1)} шт/час", palette, palette.blue, true, showDivider = false)
-                        }
-                    }
-                }
+                QuickCalcMode.BATCH_TIME -> WorkshopBatchTimeContent(palette)
             }
             Spacer(Modifier.height(12.dp))
         }

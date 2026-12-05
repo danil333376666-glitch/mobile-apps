@@ -14,6 +14,37 @@ import org.junit.Test
 
 class WorkshopEnginesTest {
 
+    @Test fun batchTimeIncludesSetupOnceAndCountsOnlyCompleteCyclesPerShift() {
+        val estimate = QuickCalcEngine.calcBatchTime(85.0, 15.0, 120, 25.0, "8".toBigDecimal())!!
+        assertEquals(0, "13500".toBigDecimal().compareTo(estimate.totalSeconds))
+        assertEquals("273".toBigInteger(), estimate.partsPerShift)
+        assertEquals(36.0, estimate.partsPerHour, 0.0)
+
+        val exact = QuickCalcEngine.calcBatchTime(0.1, 0.2, 1, 0.0, "0.001".toBigDecimal())!!
+        assertEquals("12".toBigInteger(), exact.partsPerShift)
+        val setupUsesWholeShift = QuickCalcEngine.calcBatchTime(60.0, 0.0, 1, 30.0, "0.5".toBigDecimal())!!
+        assertEquals("0".toBigInteger(), setupUsesWholeShift.partsPerShift)
+    }
+
+    @Test fun barCutChargesEveryCutAndHandlesExactFitsAndPartialLastBars() {
+        val bar = "1000".toBigDecimal()
+        val piece = "97.5".toBigDecimal()
+        val kerf = "2.5".toBigDecimal()
+        val clamp = "100".toBigDecimal()
+        val partial = BarCutEngine.calculate(bar, piece, kerf, clamp, 20)!!
+        assertEquals("9".toBigInteger(), partial.piecesPerBar)
+        assertEquals("3".toBigInteger(), partial.barsNeeded)
+        assertEquals("2".toBigInteger(), partial.piecesOnLastBar)
+        assertEquals(0, "700".toBigDecimal().compareTo(partial.lastBarFreeMm))
+        assertEquals(0, partial.fullBarFreeMm.signum())
+
+        val full = BarCutEngine.calculate(bar, piece, kerf, clamp, 18)!!
+        assertEquals("2".toBigInteger(), full.barsNeeded)
+        assertEquals("9".toBigInteger(), full.piecesOnLastBar)
+        assertEquals(0, full.lastBarFreeMm.signum())
+        assertNull(BarCutEngine.calculate(bar, bar, kerf, clamp, 1))
+    }
+
     @Test fun g50CalcAndReversePickWorkAccurately() {
         val r = WorkshopG50Logic.calculate(maxRpm = 1200.0, targetVc = 240.0, diameterMm = 130.0)!!
         assertEquals(587.65, r.actualRpmAtD, 0.2)

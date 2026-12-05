@@ -7,16 +7,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -26,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.cnc.calculator.data.IsoMaterialGroup
 import com.cnc.calculator.data.ReferenceCategory
 import com.cnc.calculator.data.ReferenceItem
 import com.cnc.calculator.data.WorkshopReferenceData
@@ -34,7 +37,6 @@ import com.cnc.calculator.ui.screens.workshop.WorkshopPalette
 import com.cnc.calculator.ui.screens.workshop.WsCard
 import com.cnc.calculator.ui.screens.workshop.clearFocusOnKeyboardDismiss
 import com.cnc.calculator.ui.screens.workshop.workshopPalette
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,15 +44,16 @@ internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
     val palette = workshopPalette(isDarkTheme)
     val categories = ReferenceCategory.entries
     val tabs = remember { categories.filterNot { it == ReferenceCategory.SHOP_PRACTICE } }
-    val pagerState = rememberPagerState { tabs.size }
-    val scope = rememberCoroutineScope()
+    var category by rememberSaveable { mutableStateOf(ReferenceCategory.ALL) }
+    val categoryScrollState = rememberSaveableStateHolder()
     var query by rememberSaveable { mutableStateOf("") }
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val index = remember {
         WorkshopReferenceData.items.associateWith {
-            listOf(it.title, it.formula, it.plainExplanation, it.example, it.category.title)
-                .joinToString(" ").lowercase().replace('ё', 'е')
+            val fields = listOf(it.title, it.formula, it.plainExplanation, it.example, it.category.title)
+            val groups = it.isoGroups.map { group -> "${group.code} ${group.colorName} ${group.description}" }
+            (fields + groups).joinToString(" ").lowercase().replace('ё', 'е')
         }
     }
     val results = remember(query) {
@@ -75,7 +78,7 @@ internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
                 { IconButton(onClick = { query = "" }) { Text("×", fontSize = 21.sp) } }
             }
         )
-        val selected = pagerState.currentPage.coerceIn(tabs.indices)
+        val selected = tabs.indexOf(category)
         SecondaryScrollableTabRow(
             selectedTabIndex = selected,
             modifier = Modifier.fillMaxWidth(),
@@ -84,24 +87,23 @@ internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
             indicator = { TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(selected), color = palette.accent) },
             divider = { HorizontalDivider(color = palette.border) }
         ) {
-            tabs.forEachIndexed { index, category ->
+            tabs.forEach { tab ->
                 Tab(
-                    selected = selected == index,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                    text = { Text(category.shortTitle, maxLines = 1) },
+                    selected = category == tab,
+                    onClick = { category = tab },
+                    text = { Text(tab.shortTitle, maxLines = 1) },
                     selectedContentColor = palette.accent,
                     unselectedContentColor = palette.textSecondary
                 )
             }
         }
 
-        HorizontalPager(pagerState, Modifier.fillMaxWidth().weight(1f)) { page ->
-            val category = tabs[page]
+        categoryScrollState.SaveableStateProvider(category.name) {
             val visibleCategories = if (category == ReferenceCategory.ALL) categories else listOf(category)
             val sections = visibleCategories.mapNotNull { section -> results[section]?.let { section to it } }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 96.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 if (sections.isEmpty()) {
@@ -109,7 +111,7 @@ internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
                         WsCard(palette) {
                             Text("В этом разделе совпадений нет", color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
                             if (category != ReferenceCategory.ALL) {
-                                TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(0) } }) {
+                                TextButton(onClick = { category = ReferenceCategory.ALL }) {
                                     Text("Искать во всех разделах")
                                 }
                             }
@@ -134,6 +136,7 @@ internal fun WorkshopReferenceTab(isDarkTheme: Boolean, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReferenceArticle(reference: ReferenceItem, expanded: Boolean, palette: WorkshopPalette, onToggle: () -> Unit) {
     WsCard(palette) {
@@ -151,13 +154,28 @@ private fun ReferenceArticle(reference: ReferenceItem, expanded: Boolean, palett
                 .clickable(onClick = onToggle).padding(horizontal = 10.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            reference.formula.split(Regex("\\s*(?:\\||•|→)\\s*")).forEach { expression ->
-                ReferenceEquation(expression, palette.textPrimary, palette.accent)
+            if (reference.isoGroups.isEmpty()) {
+                reference.formula.split(Regex("\\s*(?:\\||•|→)\\s*")).forEach { expression ->
+                    ReferenceEquation(expression, palette.textPrimary, palette.accent)
+                }
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    reference.isoGroups.forEach { IsoGroupBadge(it) }
+                }
             }
         }
         AnimatedVisibility(expanded) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 ReferenceParagraph("Как применять", reference.plainExplanation, palette)
+                reference.isoGroups.forEach { group ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IsoGroupBadge(group)
+                        Text(group.description, color = palette.textPrimary, fontSize = 14.sp, lineHeight = 21.sp)
+                    }
+                }
                 if (reference.example.isNotBlank()) {
                     Column(Modifier.fillMaxWidth().background(palette.cardAlt, RoundedCornerShape(10.dp)).padding(10.dp)) {
                         ReferenceParagraph("Пример", reference.example, palette)
@@ -166,6 +184,24 @@ private fun ReferenceArticle(reference: ReferenceItem, expanded: Boolean, palett
                 if (reference.tip.isNotBlank()) ReferenceParagraph("Практика", reference.tip, palette)
             }
         }
+    }
+}
+
+@Composable
+private fun IsoGroupBadge(group: IsoMaterialGroup) {
+    val background = Color(group.colorArgb)
+    Box(
+        modifier = Modifier.size(30.dp).background(background, RoundedCornerShape(6.dp))
+            .clearAndSetSemantics { contentDescription = "${group.code}, ${group.colorName}" },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            group.code,
+            color = if (background.luminance() > 0.18f) Color.Black else Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 

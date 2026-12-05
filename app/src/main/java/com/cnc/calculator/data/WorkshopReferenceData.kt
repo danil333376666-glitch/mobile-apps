@@ -17,7 +17,15 @@ data class ReferenceItem(
     val formula: String,
     val plainExplanation: String,
     val example: String = "",
-    val tip: String = ""
+    val tip: String = "",
+    val isoGroups: List<IsoMaterialGroup> = emptyList()
+)
+
+data class IsoMaterialGroup(
+    val code: String,
+    val colorName: String,
+    val colorArgb: Long,
+    val description: String
 )
 
 object WorkshopReferenceData {
@@ -200,9 +208,17 @@ object WorkshopReferenceData {
             id = "iso_groups",
             category = ReferenceCategory.INSERTS_ISO,
             title = "Цветовая маркировка групп обрабатываемых материалов (ISO)",
-            formula = "P (Синий) • M (Жёлтый) • K (Красный) • N (Зелёный) • S (Оранжевый) • H (Серый)",
-            plainExplanation = "По цвету на коробке твёрдосплавных пластин мгновенно видно, для какого металла она создана:\n• P (Синий) — конструкционные и легированные стали (Ст20, 45, 40Х, 30ХГСА)\n• M (Жёлтый) — нержавеющие стали (12Х18Н10Т, AISI 304/316)\n• K (Красный) — чугуны (СЧ20, ВЧ50)\n• N (Зелёный) — цветные металлы и пластики (Д16Т, АМг6, ЛС59, медь, капролон)\n• S (Оранжевый) — титан и жаропрочка (ВТ6, Inconel)\n• H (Серый) — закалённые стали 45–65 HRC (CBN / керамика).",
-            tip = "Никогда не точите алюминий пластинами с покрытием AlTiN — алюминий приварится к покрытию за секунду. Для N берите полированный сплав без покрытия или DLC!"
+            formula = "",
+            plainExplanation = "По цвету на коробке твёрдосплавных пластин мгновенно видно, для какого металла она создана:",
+            tip = "Никогда не точите алюминий пластинами с покрытием AlTiN — алюминий приварится к покрытию за секунду. Для N берите полированный сплав без покрытия или DLC!",
+            isoGroups = listOf(
+                IsoMaterialGroup("P", "синий", 0xFF1565C0, "Конструкционные и легированные стали (Ст20, 45, 40Х, 30ХГСА)"),
+                IsoMaterialGroup("M", "жёлтый", 0xFFF9C80E, "Нержавеющие стали (12Х18Н10Т, AISI 304/316)"),
+                IsoMaterialGroup("K", "красный", 0xFFC62828, "Чугуны (СЧ20, ВЧ50)"),
+                IsoMaterialGroup("N", "зелёный", 0xFF2E7D32, "Цветные металлы и пластики (Д16Т, АМг6, ЛС59, медь, капролон)"),
+                IsoMaterialGroup("S", "оранжевый", 0xFFFF8C22, "Титан и жаропрочные сплавы (ВТ6, Inconel)"),
+                IsoMaterialGroup("H", "серый", 0xFF69717D, "Закалённые стали 45–65 HRC (CBN / керамика)")
+            )
         ),
         ReferenceItem(
             id = "iso_decode",

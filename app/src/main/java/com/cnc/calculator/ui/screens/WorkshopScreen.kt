@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,15 +18,27 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -52,9 +63,12 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -66,6 +80,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cnc.calculator.R
@@ -79,12 +95,19 @@ import com.cnc.calculator.model.WorkshopRegistry
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class)
+private val workshopPageAnimation = tween<Float>(durationMillis = 200)
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun WorkshopScreen(
-    selectedTab: WorkshopBottomTab,
-    onSelectTab: (WorkshopBottomTab) -> Unit,
+    pagerState: PagerState,
+    isOpen: Boolean,
+    blurCache: DuoBlurCache,
     isDarkTheme: Boolean,
     accentColorId: Int,
     soundEnabled: Boolean,
@@ -116,35 +139,38 @@ fun WorkshopScreen(
     onResetSettings: () -> Unit,
     onToggleWorkshopFavorite: (WorkshopModuleId) -> Boolean,
     onToggleFavoriteThread: (String) -> Boolean,
-    onInnerModuleOpenChange: (Boolean) -> Unit = {},
-    referenceContentModifier: Modifier = Modifier,
-    onCloseWorkshop: () -> Unit
+    onInnerModuleOpenChange: (Boolean) -> Unit = {}
 ) {
     val view = LocalView.current
     val toastController = LocalClipboardPopupController.current
 
-    val latestOnSelectTab by rememberUpdatedState(onSelectTab)
+    val scope = rememberCoroutineScope()
+    val cncListState = rememberLazyListState()
+    val tabs = WorkshopBottomTab.entries
+    val selectedTab = tabs[pagerState.settledPage]
+    val pagePosition = remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } }
+    val pageDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
     var showSettingsDialog by remember { mutableStateOf(false) }
     var activeModule by remember { mutableStateOf<WorkshopModule?>(null) }
-    var isCncInnerOpen by remember { mutableStateOf(false) }
+    var activeCncTile by rememberSaveable { mutableStateOf<CncHubTile?>(null) }
     var pendingFavoriteThreadKey by remember { mutableStateOf<String?>(null) }
+    val isCncInnerOpen = activeCncTile != null
+    val hasDetail = activeModule != null || isCncInnerOpen || showSettingsDialog
+    val canOpenPageContent = isOpen && !pagerState.isScrollInProgress
 
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != WorkshopBottomTab.CNC) {
-            isCncInnerOpen = false
-        }
+    SideEffect {
+        onInnerModuleOpenChange(hasDetail)
     }
 
-    LaunchedEffect(activeModule, isCncInnerOpen) {
-        onInnerModuleOpenChange(activeModule != null || isCncInnerOpen)
-    }
-
-    BackHandler(enabled = activeModule != null || (selectedTab != WorkshopBottomTab.HOME && !isCncInnerOpen)) {
-        if (activeModule != null) {
-            activeModule = null
-            pendingFavoriteThreadKey = null
-        } else {
-            onSelectTab(WorkshopBottomTab.HOME)
+    BackHandler(enabled = isOpen && (hasDetail || selectedTab != WorkshopBottomTab.HOME || pagerState.isScrollInProgress)) {
+        when {
+            showSettingsDialog -> showSettingsDialog = false
+            activeModule != null -> {
+                activeModule = null
+                pendingFavoriteThreadKey = null
+            }
+            isCncInnerOpen -> activeCncTile = null
+            else -> scope.launch { pagerState.animateScrollToPage(WorkshopBottomTab.HOME.ordinal, animationSpec = workshopPageAnimation) }
         }
     }
 
@@ -175,6 +201,7 @@ fun WorkshopScreen(
     )
 
     fun handleTileLongPress(mod: WorkshopModule) {
+        if (!canOpenPageContent) return
         if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val added = onToggleWorkshopFavorite(mod.id)
         toastController?.showToast(
@@ -183,27 +210,9 @@ fun WorkshopScreen(
     }
 
     val hideBottomDock = isCncInnerOpen && selectedTab == WorkshopBottomTab.CNC
-    val tabSwipeModifier = if (activeModule == null && !hideBottomDock && !showSettingsDialog) {
-        Modifier.pointerInput(selectedTab) {
-            val minSwipeDistance = 48.dp.toPx()
-            var dragDistance = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { dragDistance = 0f },
-                onDragEnd = {
-                    val tabs = WorkshopBottomTab.entries
-                    val nextTab = when {
-                        dragDistance <= -minSwipeDistance -> tabs.getOrNull(selectedTab.ordinal + 1)
-                        dragDistance >= minSwipeDistance -> tabs.getOrNull(selectedTab.ordinal - 1)
-                        else -> null
-                    }
-                    nextTab?.let(latestOnSelectTab)
-                },
-                onHorizontalDrag = { _, amount -> dragDistance += amount }
-            )
-        }
-    } else {
-        Modifier
-    }
+    val safeInsets = WindowInsets.systemBarsIgnoringVisibility
+        .union(WindowInsets.displayCutout)
+        .union(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom))
 
     Box(
         modifier = Modifier
@@ -214,186 +223,223 @@ fun WorkshopScreen(
                 indication = null,
                 onClick = {}
             )
-            .windowInsetsPadding(WindowInsets.systemBars)
+            .windowInsetsPadding(safeInsets)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header (hidden cleanly when inside CNC G/M-codes full-screen list)
-            if (!hideBottomDock) {
-                Row(
-                    modifier = tabSwipeModifier
-                        .fillMaxWidth()
-                        .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when (selectedTab) {
-                                WorkshopBottomTab.HOME -> "Мастерская"
-                                WorkshopBottomTab.REFERENCE -> "Справочник"
-                                WorkshopBottomTab.CNC -> "ЧПУ"
-                                WorkshopBottomTab.FAVORITES -> "Избранное"
-                            },
-                            fontSize = 26.sp,
-                            lineHeight = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = primaryText
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "калькулятор • расчеты • чпу • справочник",
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (selectedTab == WorkshopBottomTab.HOME) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .clickable { showSettingsDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            SettingsGearIcon(color = primaryText, modifier = Modifier.size(23.dp))
+        @Suppress("DEPRECATION")
+        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+                    .padding(bottom = if (hideBottomDock) 0.dp else 88.dp)
+                    .pointerInput(cncListState) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (cncListState.isScrollInProgress) {
+                                // Stop list momentum before it can claim a new tab swipe.
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    cncListState.stopScroll(MutatePriority.UserInput)
+                                }
+                            }
                         }
-                    }
-                }
-            }
-
-            // The reference content handles its own horizontal category gestures.
-            val contentSwipeModifier = if (selectedTab == WorkshopBottomTab.REFERENCE) Modifier else tabSwipeModifier
-            Box(
-                modifier = contentSwipeModifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                        (fadeIn(tween(190)) + slideInHorizontally(tween(220)) { dir * it / 8 }) togetherWith
-                            (fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -dir * it / 10 })
                     },
-                    label = "ws_tab_transition"
-                ) { tab ->
-                    when (tab) {
-                        WorkshopBottomTab.HOME -> {
-                            WorkshopTilesGrid(
-                                modules = WorkshopRegistry.modules,
-                                isDarkTheme = isDarkTheme,
-                                bottomPadding = 90.dp,
-                                onModuleClick = {
-                                    pendingFavoriteThreadKey = null
-                                    activeModule = it
-                                },
-                                onModuleLongClick = { handleTileLongPress(it) }
-                            )
-                        }
-                        WorkshopBottomTab.REFERENCE -> {
-                            WorkshopReferenceTab(
-                                isDarkTheme = isDarkTheme,
-                                modifier = referenceContentModifier
-                            )
-                        }
-                        WorkshopBottomTab.CNC -> {
-                            WorkshopCncCodesTab(
-                                defaultBrandName = defaultCncBrandName,
-                                isDarkTheme = isDarkTheme,
-                                liquidGlassEnabled = liquidGlassEnabled,
-                                hapticsEnabled = hapticsEnabled,
-                                surfaceColor = surfaceColor,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText,
-                                dividerColor = dividerColor,
-                                onInnerOpenChange = { isCncInnerOpen = it }
-                            )
-                        }
-                        WorkshopBottomTab.FAVORITES -> {
-                            val favModules = remember(workshopFavorites) {
-                                WorkshopRegistry.modules.filter { it.id in workshopFavorites }
+                flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = workshopPageAnimation),
+                userScrollEnabled = isOpen && !hasDetail
+            ) { page ->
+                val tab = tabs[page]
+                Column(
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val offset = pagePosition() - page
+                        val distance = abs(offset).coerceIn(0f, 1f)
+                        // The pager moves the layout; cancel that offset for the calculator's stationary blur transition.
+                        translationX = offset * size.width * pageDirection
+                        val outgoing = page == pagerState.settledPage
+                        alpha = if (outgoing) (1f - distance * 1.10f).coerceAtLeast(0f)
+                        else ((0.94f - distance) / 0.94f).coerceAtLeast(0f)
+                        renderEffect = if (distance > 0.005f && alpha > 0.07f) {
+                            val blur = if (outgoing) outgoingRecedeBlurFraction(distance)
+                            else incomingUnfoldBlurFraction(1f - distance)
+                            blurCache.getForProgress(blur)
+                        } else null
+                    }
+                ) {
+                    // Top Header (hidden cleanly when inside CNC G/M-codes full-screen list)
+                    if (tab != WorkshopBottomTab.CNC || !isCncInnerOpen) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tab.title,
+                                    fontSize = 26.sp,
+                                    lineHeight = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = primaryText
+                                )
+                                if (tab == WorkshopBottomTab.HOME) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Расчёты на каждый день",
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = secondaryText
+                                    )
+                                }
                             }
-                            val parsedFavThreads = remember(favoriteThreads) {
-                                favoriteThreads.mapNotNull { parseThreadFavoriteKey(it) }
-                            }
-                            if (favModules.isEmpty() && parsedFavThreads.isEmpty()) {
+
+                            if (tab == WorkshopBottomTab.HOME) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(start = 32.dp, end = 32.dp, bottom = 90.dp),
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = canOpenPageContent) { showSettingsDialog = true },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        StarOutlineIcon(color = secondaryText, modifier = Modifier.size(40.dp))
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text("В избранном пока пусто", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = primaryText)
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = "Удерживайте палец на нужной плитке Мастерской или на резьбе, чтобы добавить в Избранное",
-                                            fontSize = 13.5.sp,
-                                            color = secondaryText,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
+                                    SettingsGearIcon(color = primaryText, modifier = Modifier.size(23.dp))
                                 }
-                            } else {
-                                Column(
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        when (tab) {
+                            WorkshopBottomTab.HOME -> {
+                                WorkshopTilesGrid(
+                                    modules = WorkshopRegistry.everydayModules,
+                                    isDarkTheme = isDarkTheme,
+                                    onModuleClick = {
+                                        if (canOpenPageContent) {
+                                            pendingFavoriteThreadKey = null
+                                            activeModule = it
+                                        }
+                                    },
+                                    onModuleLongClick = { handleTileLongPress(it) }
+                                )
+                            }
+                            WorkshopBottomTab.REFERENCE -> {
+                                WorkshopReferenceTab(
+                                    isDarkTheme = isDarkTheme,
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 96.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    if (favModules.isNotEmpty()) {
-                                        Text("Разделы Мастерской", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
-                                        favModules.chunked(2).forEach { pair ->
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                pair.forEach { module ->
-                                                    WorkshopPhotoTile(
-                                                        module = module,
-                                                        isDarkTheme = isDarkTheme,
-                                                        onClick = { pendingFavoriteThreadKey = null; activeModule = module },
-                                                        onLongClick = { handleTileLongPress(module) },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                            }
+                                )
+                            }
+                            WorkshopBottomTab.CNC -> {
+                                WorkshopCncCodesTab(
+                                    defaultBrandName = defaultCncBrandName,
+                                    isDarkTheme = isDarkTheme,
+                                    liquidGlassEnabled = liquidGlassEnabled,
+                                    hapticsEnabled = hapticsEnabled,
+                                    surfaceColor = surfaceColor,
+                                    primaryText = primaryText,
+                                    secondaryText = secondaryText,
+                                    dividerColor = dividerColor,
+                                    listState = cncListState,
+                                    activeTile = activeCncTile,
+                                    onActiveTileChange = { if (it == null || canOpenPageContent) activeCncTile = it },
+                                    onModuleClick = {
+                                        if (canOpenPageContent) {
+                                            pendingFavoriteThreadKey = null
+                                            activeModule = it
+                                        }
+                                    },
+                                    onModuleLongClick = { handleTileLongPress(it) }
+                                )
+                            }
+                            WorkshopBottomTab.FAVORITES -> {
+                                val favModules = remember(workshopFavorites) {
+                                    WorkshopRegistry.modules.filter { it.id in workshopFavorites }
+                                }
+                                val parsedFavThreads = remember(favoriteThreads) {
+                                    favoriteThreads.mapNotNull { parseThreadFavoriteKey(it) }
+                                }
+                                if (favModules.isEmpty() && parsedFavThreads.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 32.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            StarOutlineIcon(color = secondaryText, modifier = Modifier.size(40.dp))
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            Text("В избранном пока пусто", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = primaryText)
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "Удерживайте карточку инструмента или резьбы, чтобы добавить её в избранное.",
+                                                fontSize = 13.5.sp,
+                                                color = secondaryText,
+                                                textAlign = TextAlign.Center
+                                            )
                                         }
                                     }
-                                    if (parsedFavThreads.isNotEmpty()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text("Сохранённые резьбы (удерживайте, чтобы убрать)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
-                                        parsedFavThreads.forEach { fav ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(surfaceColor)
-                                                    .border(1.dp, dividerColor, RoundedCornerShape(14.dp))
-                                                    .combinedClickable(
-                                                        onClick = {
-                                                            pendingFavoriteThreadKey = fav.key
-                                                            activeModule = WorkshopRegistry.modules.first { it.id == WorkshopModuleId.THREAD }
-                                                        },
-                                                        onLongClick = {
-                                                            if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                            onToggleFavoriteThread(fav.key)
-                                                            toastController?.showToast("Удалено из Избранного")
-                                                        }
-                                                    )
-                                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(fav.displayLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = primaryText)
-                                                    Text("${fav.kind.title} • ${fav.standard.title}", fontSize = 12.sp, color = secondaryText)
+                                } else {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (favModules.isNotEmpty()) {
+                                            Text("Сохранённые инструменты", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
+                                            favModules.chunked(2).forEach { pair ->
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    pair.forEach { module ->
+                                                        WorkshopPhotoTile(
+                                                            module = module,
+                                                            isDarkTheme = isDarkTheme,
+                                                            onClick = {
+                                                                if (canOpenPageContent) {
+                                                                    pendingFavoriteThreadKey = null
+                                                                    activeModule = module
+                                                                }
+                                                            },
+                                                            onLongClick = { handleTileLongPress(module) },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                                 }
-                                                Text("›", fontSize = 22.sp, color = secondaryText)
+                                            }
+                                        }
+                                        if (parsedFavThreads.isNotEmpty()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text("Сохранённые резьбы (удерживайте, чтобы убрать)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
+                                            parsedFavThreads.forEach { fav ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(surfaceColor)
+                                                        .border(1.dp, dividerColor, RoundedCornerShape(14.dp))
+                                                        .combinedClickable(
+                                                            onClick = {
+                                                                if (canOpenPageContent) {
+                                                                    pendingFavoriteThreadKey = fav.key
+                                                                    activeModule = WorkshopRegistry.modules.first { it.id == WorkshopModuleId.THREAD }
+                                                                }
+                                                            },
+                                                            onLongClick = {
+                                                                if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                                onToggleFavoriteThread(fav.key)
+                                                                toastController?.showToast("Удалено из Избранного")
+                                                            }
+                                                        )
+                                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(fav.displayLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = primaryText)
+                                                        Text("${fav.kind.title} • ${fav.standard.title}", fontSize = 12.sp, color = secondaryText)
+                                                    }
+                                                    Text("›", fontSize = 22.sp, color = secondaryText)
+                                                }
                                             }
                                         }
                                     }
@@ -415,13 +461,18 @@ fun WorkshopScreen(
                 .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
             LiquidGlassBottomBar(
-                tabs = WorkshopBottomTab.entries,
-                selectedTab = selectedTab,
+                tabs = tabs,
+                selectedTab = tabs[pagerState.currentPage],
                 isDarkTheme = isDarkTheme,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hapticsEnabled = hapticsEnabled,
-                onSelectTab = onSelectTab,
-                title = { it.title }
+                onSelectTab = { tab ->
+                    if (isOpen && !hasDetail) scope.launch {
+                        pagerState.animateScrollToPage(tab.ordinal, animationSpec = workshopPageAnimation)
+                    }
+                },
+                title = { it.title },
+                tabPosition = pagePosition
             ) { tab, tint, isSelected ->
                 when (tab) {
                     WorkshopBottomTab.HOME -> HomePageIndicatorIcon(color = tint, modifier = Modifier.size(21.dp))
@@ -507,6 +558,7 @@ internal fun <T> LiquidGlassBottomBar(
     onSelectTab: (T) -> Unit,
     title: (T) -> String,
     modifier: Modifier = Modifier,
+    tabPosition: (() -> Float)? = null,
     icon: @Composable (T, Color, Boolean) -> Unit
 ) {
     val view = LocalView.current
@@ -566,15 +618,14 @@ internal fun <T> LiquidGlassBottomBar(
             .padding(4.dp)
     ) {
         val slotWidth = maxWidth / tabs.size
-        val lastSlotOffset = maxWidth - slotWidth
-        val pillOffsetX by animateDpAsState(
-            targetValue = slotWidth * selectedIndex,
-            animationSpec = spring(
-                dampingRatio = 0.72f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "liquid_glass_pill_x"
-        )
+        val animatedIndex = if (tabPosition == null) {
+            animateFloatAsState(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                label = "liquid_glass_pill_x"
+            )
+        } else null
+        val readPosition: () -> Float = tabPosition ?: { animatedIndex?.value ?: selectedIndex.toFloat() }
 
         val pillShape = RoundedCornerShape(19.dp)
         val accentNow = AccentGreen
@@ -612,7 +663,10 @@ internal fun <T> LiquidGlassBottomBar(
         // Sliding Liquid Glass Active Pill
         Box(
             modifier = Modifier
-                .offset(x = pillOffsetX.coerceIn(0.dp, lastSlotOffset))
+                .offset {
+                    val index = readPosition().coerceIn(0f, tabs.lastIndex.toFloat())
+                    IntOffset((slotWidth.toPx() * index).roundToInt(), 0)
+                }
                 .width(slotWidth)
                 .fillMaxHeight()
                 .clip(pillShape)
@@ -636,29 +690,31 @@ internal fun <T> LiquidGlassBottomBar(
             modifier = Modifier.fillMaxSize().selectableGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.forEach { tab ->
+            tabs.forEachIndexed { index, tab ->
                 val isSelected = tab == selectedTab
                 val interaction = remember { MutableInteractionSource() }
                 val isPressed by interaction.collectIsPressedAsState()
+                val inactiveTint = if (isDarkTheme) Color(0xFFD3DAE6) else Color(0xFF4F5868)
 
                 val pressScale by animateFloatAsState(
                     targetValue = when {
                         isPressed -> 0.88f
-                        isSelected -> 1.03f
+                        tabPosition == null && isSelected -> 1.03f
                         else -> 1f
                     },
                     animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
                     label = "tab_scale_$tab"
                 )
-                val tint by animateColorAsState(
-                    targetValue = when {
-                        isSelected -> accentNow
-                        isDarkTheme -> Color(0xFFD3DAE6)
-                        else -> Color(0xFF4F5868)
-                    },
-                    animationSpec = tween(180),
-                    label = "tab_tint_$tab"
-                )
+                val tint = if (tabPosition != null) {
+                    val emphasis = (1f - abs(tabPosition() - index)).coerceIn(0f, 1f)
+                    lerp(inactiveTint, accentNow, emphasis)
+                } else {
+                    animateColorAsState(
+                        targetValue = if (isSelected) accentNow else inactiveTint,
+                        animationSpec = tween(180),
+                        label = "tab_tint_$tab"
+                    ).value
+                }
 
                 Column(
                     modifier = Modifier
@@ -1016,30 +1072,35 @@ private fun SettingsToggleRow(
 private fun WorkshopTilesGrid(
     modules: List<WorkshopModule>,
     isDarkTheme: Boolean,
-    bottomPadding: androidx.compose.ui.unit.Dp,
     onModuleClick: (WorkshopModule) -> Unit,
     onModuleLongClick: (WorkshopModule) -> Unit
 ) {
-    val rows = remember(modules) { modules.chunked(2) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = bottomPadding),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        rows.forEach { pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { module ->
-                    WorkshopPhotoTile(
-                        module = module,
-                        isDarkTheme = isDarkTheme,
-                        onClick = { onModuleClick(module) },
-                        onLongClick = { onModuleLongClick(module) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+        workshopTileRows(modules, isDarkTheme, onModuleClick, onModuleLongClick)
+    }
+}
+
+private fun LazyListScope.workshopTileRows(
+    modules: List<WorkshopModule>,
+    isDarkTheme: Boolean,
+    onModuleClick: (WorkshopModule) -> Unit,
+    onModuleLongClick: (WorkshopModule) -> Unit
+) {
+    items(modules.chunked(2), key = { it.first().id.name }) { pair ->
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            pair.forEach { module ->
+                WorkshopPhotoTile(
+                    module = module,
+                    isDarkTheme = isDarkTheme,
+                    onClick = { onModuleClick(module) },
+                    onLongClick = { onModuleLongClick(module) },
+                    modifier = Modifier.weight(1f),
+                    aspectRatio = if (pair.size == 1) 3.05f else 1.56f
+                )
             }
         }
     }
@@ -1052,7 +1113,8 @@ private fun WorkshopPhotoTile(
     isDarkTheme: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aspectRatio: Float = 1.56f
 ) {
     val view = LocalView.current
     val shape = RoundedCornerShape(15.dp)
@@ -1072,7 +1134,7 @@ private fun WorkshopPhotoTile(
 
     Box(
         modifier = modifier
-            .aspectRatio(1.56f)
+            .aspectRatio(aspectRatio)
             .shadow(
                 elevation = if (isDarkTheme) 6.dp else 5.dp,
                 shape = shape,
@@ -1140,7 +1202,11 @@ private fun WorkshopCncCodesTab(
     primaryText: Color,
     secondaryText: Color,
     dividerColor: Color,
-    onInnerOpenChange: (Boolean) -> Unit
+    listState: LazyListState,
+    activeTile: CncHubTile?,
+    onActiveTileChange: (CncHubTile?) -> Unit,
+    onModuleClick: (WorkshopModule) -> Unit,
+    onModuleLongClick: (WorkshopModule) -> Unit
 ) {
     val isDark = isDarkTheme
     val accentId = AppThemeState.accentColorId
@@ -1149,7 +1215,6 @@ private fun WorkshopCncCodesTab(
     val clipboard = LocalClipboardManager.current
     val toastController = LocalClipboardPopupController.current
 
-    var activeTile by rememberSaveable { mutableStateOf<CncHubTile?>(null) }
     var brand by remember(defaultBrandName) {
         mutableStateOf(CncControllersDatabase.brandByNameOrDefault(defaultBrandName))
     }
@@ -1157,17 +1222,10 @@ private fun WorkshopCncCodesTab(
     var expandedKey by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(activeTile) {
-        onInnerOpenChange(activeTile != null)
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { onInnerOpenChange(false) }
-    }
-
-    BackHandler(enabled = activeTile != null) {
-        activeTile = null
-        query = ""
-        expandedKey = null
+        if (activeTile == null) {
+            query = ""
+            expandedKey = null
+        }
     }
 
     AnimatedContent(
@@ -1176,49 +1234,59 @@ private fun WorkshopCncCodesTab(
         label = "cnc_tab_tile_switch"
     ) { tile ->
         if (tile == null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                item("codes") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HaasHubPhotoTile(
+                            title = CncHubTile.G_CODES.title,
+                            imageRes = R.drawable.cnc_tile_gcodes,
+                            isDarkTheme = isDark,
+                            onClick = {
+                                if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onActiveTileChange(CncHubTile.G_CODES)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        HaasHubPhotoTile(
+                            title = CncHubTile.M_CODES.title,
+                            imageRes = R.drawable.cnc_tile_mcodes,
+                            isDarkTheme = isDark,
+                            onClick = {
+                                if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onActiveTileChange(CncHubTile.M_CODES)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                item("programs") {
                     HaasHubPhotoTile(
-                        title = CncHubTile.G_CODES.title,
-                        imageRes = R.drawable.cnc_tile_gcodes,
+                        title = CncHubTile.PROGRAMS.title,
+                        imageRes = R.drawable.cnc_tile_programs,
                         isDarkTheme = isDark,
                         onClick = {
-                            if (AppThemeState.hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            activeTile = CncHubTile.G_CODES
+                            if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onActiveTileChange(CncHubTile.PROGRAMS)
                         },
-                        modifier = Modifier.weight(1f)
-                    )
-                    HaasHubPhotoTile(
-                        title = CncHubTile.M_CODES.title,
-                        imageRes = R.drawable.cnc_tile_mcodes,
-                        isDarkTheme = isDark,
-                        onClick = {
-                            if (AppThemeState.hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            activeTile = CncHubTile.M_CODES
-                        },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        aspectRatio = 2.15f
                     )
                 }
-                HaasHubPhotoTile(
-                    title = CncHubTile.PROGRAMS.title,
-                    imageRes = R.drawable.cnc_tile_programs,
-                    isDarkTheme = isDark,
-                    onClick = {
-                        if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        activeTile = CncHubTile.PROGRAMS
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    aspectRatio = 2.15f
-                )
+                item("tools") {
+                    Text(
+                        "Расчёты и инструменты",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryText,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                    )
+                }
+                workshopTileRows(WorkshopRegistry.cncModules, isDark, onModuleClick, onModuleLongClick)
             }
         } else if (tile == CncHubTile.PROGRAMS) {
             MaterialTheme(
@@ -1234,7 +1302,7 @@ private fun WorkshopCncCodesTab(
                     palette = palette,
                     liquidGlassEnabled = liquidGlassEnabled,
                     hapticsEnabled = hapticsEnabled,
-                    onBack = { activeTile = null }
+                    onBack = { onActiveTileChange(null) }
                 )
             }
         } else {
@@ -1273,7 +1341,7 @@ private fun WorkshopCncCodesTab(
                             .background(surfaceColor)
                             .border(1.dp, dividerColor, CircleShape)
                             .clickable {
-                                activeTile = null
+                                onActiveTileChange(null)
                                 query = ""
                                 expandedKey = null
                             },
@@ -1587,6 +1655,15 @@ private fun WorkshopModuleDetailScreen(
                 WorkshopModuleId.QUICK_CALC -> WorkshopQuickCalcScreen(isDarkTheme = isDarkTheme)
                 WorkshopModuleId.HAAS_ST10 -> Unit
                 WorkshopModuleId.THREAD -> Unit
+                WorkshopModuleId.BATCH_TIME -> WorkshopBatchTimeScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.BAR_CUT -> WorkshopBarCutScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.UNIT_PRICE -> WorkshopUnitPriceScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.RENOVATION -> WorkshopRenovationScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.DATES -> WorkshopDatesScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.TIMERS -> WorkshopTimersScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.TRIP_COST -> WorkshopTripCostScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.PHOTO_PRINT -> WorkshopPhotoPrintScreen(isDarkTheme = isDarkTheme)
+                WorkshopModuleId.WORLD_TIME -> WorkshopWorldTimeScreen(isDarkTheme = isDarkTheme)
             }
         }
     }
