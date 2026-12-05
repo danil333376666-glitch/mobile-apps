@@ -12,21 +12,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalOverscrollConfiguration
-import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -56,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,8 +62,6 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -95,12 +91,13 @@ import com.cnc.calculator.model.WorkshopRegistry
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val workshopPageAnimation = tween<Float>(durationMillis = 200)
+private val workshopDockHeight = 68.dp
+private val workshopDockPadding = 10.dp
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -146,6 +143,8 @@ fun WorkshopScreen(
 
     val scope = rememberCoroutineScope()
     val cncListState = rememberLazyListState()
+    // Keep vertical drags on non-scrollable parts of a page from starting a tab swipe.
+    val verticalDragFallback = rememberDraggableState { }
     val tabs = WorkshopBottomTab.entries
     val selectedTab = tabs[pagerState.settledPage]
     val pagePosition = remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } }
@@ -156,6 +155,7 @@ fun WorkshopScreen(
     var pendingFavoriteThreadKey by remember { mutableStateOf<String?>(null) }
     val isCncInnerOpen = activeCncTile != null
     val hasDetail = activeModule != null || isCncInnerOpen || showSettingsDialog
+    val canSwipeTabs = isOpen && !hasDetail
     val canOpenPageContent = isOpen && !pagerState.isScrollInProgress
 
     SideEffect {
@@ -229,21 +229,17 @@ fun WorkshopScreen(
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize()
-                    .padding(bottom = if (hideBottomDock) 0.dp else 88.dp)
-                    .pointerInput(cncListState) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            if (cncListState.isScrollInProgress) {
-                                // Stop list momentum before it can claim a new tab swipe.
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    cncListState.stopScroll(MutatePriority.UserInput)
-                                }
-                            }
-                        }
-                    },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = if (hideBottomDock) 0.dp else workshopDockHeight + workshopDockPadding * 2)
+                    .clipToBounds()
+                    .draggable(
+                        state = verticalDragFallback,
+                        orientation = Orientation.Vertical,
+                        enabled = canSwipeTabs
+                    ),
                 flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = workshopPageAnimation),
-                userScrollEnabled = isOpen && !hasDetail
+                userScrollEnabled = canSwipeTabs
             ) { page ->
                 val tab = tabs[page]
                 Column(
@@ -451,14 +447,15 @@ fun WorkshopScreen(
             }
         }
 
-        // Floating Liquid Glass 4-Tab Bottom Bar — automatically hides when inside CNC G/M codes!
         AnimatedVisibility(
             visible = !hideBottomDock,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .fillMaxWidth()
+                .clipToBounds()
+                .padding(workshopDockPadding)
         ) {
             LiquidGlassBottomBar(
                 tabs = tabs,
@@ -605,7 +602,7 @@ internal fun <T> LiquidGlassBottomBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(workshopDockHeight)
             .shadow(
                 elevation = if (isDarkTheme) 16.dp else 14.dp,
                 shape = dockShape,
@@ -693,18 +690,20 @@ internal fun <T> LiquidGlassBottomBar(
             tabs.forEachIndexed { index, tab ->
                 val isSelected = tab == selectedTab
                 val interaction = remember { MutableInteractionSource() }
-                val isPressed by interaction.collectIsPressedAsState()
                 val inactiveTint = if (isDarkTheme) Color(0xFFD3DAE6) else Color(0xFF4F5868)
 
-                val pressScale by animateFloatAsState(
-                    targetValue = when {
-                        isPressed -> 0.88f
-                        tabPosition == null && isSelected -> 1.03f
-                        else -> 1f
-                    },
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-                    label = "tab_scale_$tab"
-                )
+                val pressScale = if (tabPosition == null) {
+                    val isPressed by interaction.collectIsPressedAsState()
+                    animateFloatAsState(
+                        targetValue = when {
+                            isPressed -> 0.88f
+                            isSelected -> 1.03f
+                            else -> 1f
+                        },
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        label = "tab_scale_$tab"
+                    ).value
+                } else 1f
                 val tint = if (tabPosition != null) {
                     val emphasis = (1f - abs(tabPosition() - index)).coerceIn(0f, 1f)
                     lerp(inactiveTint, accentNow, emphasis)
