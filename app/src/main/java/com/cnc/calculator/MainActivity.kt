@@ -50,6 +50,8 @@ import com.cnc.calculator.ui.screens.ToolDetailScreen
 import com.cnc.calculator.ui.screens.ToolsCatalogScreen
 import com.cnc.calculator.ui.screens.UnitConverterScreen
 import com.cnc.calculator.ui.screens.WorkshopScreen
+import com.cnc.calculator.ui.screens.isWorkshopHorizontalSwipe
+import com.cnc.calculator.ui.screens.workshopSwipeSlop
 import com.cnc.calculator.ui.theme.AppBackground
 import com.cnc.calculator.ui.theme.CalculatorCNCTheme
 import com.cnc.calculator.ui.theme.AppThemeState
@@ -351,7 +353,9 @@ class MainActivity : ComponentActivity() {
                                     val screenH = size.height.toFloat().coerceAtLeast(1f)
                                     val dragDistX = screenW * 0.48f
                                     val dragDistY = screenH * 0.30f
-                                    val gestureSlop = if (canCloseWorkshopFromHome) viewConfiguration.touchSlop else touchSlopPx
+                                    val gestureSlop = if (canCloseWorkshopFromHome) {
+                                        maxOf(viewConfiguration.touchSlop, workshopSwipeSlop.toPx())
+                                    } else touchSlopPx
 
                                     var mode = ActiveGestureMode.NONE
                                     var liveProgress = 0f
@@ -424,8 +428,13 @@ class MainActivity : ComponentActivity() {
                                         val totalDy = pos.y - startPos.y
 
                                         if (mode == ActiveGestureMode.NONE) {
-                                            if (hypot(totalDx, totalDy) > gestureSlop) {
-                                                val isHorizontal = abs(totalDx) > abs(totalDy) * 1.15f
+                                            val gestureDistance = if (canCloseWorkshopFromHome) {
+                                                maxOf(abs(totalDx), abs(totalDy))
+                                            } else hypot(totalDx, totalDy)
+                                            if (gestureDistance > gestureSlop) {
+                                                val isHorizontal = if (canCloseWorkshopFromHome) {
+                                                    isWorkshopHorizontalSwipe(totalDx, totalDy)
+                                                } else abs(totalDx) > abs(totalDy) * 1.15f
                                                 val isVertical = abs(totalDy) > abs(totalDx) * 1.15f
 
                                                 val curHist = historyProgress.value
@@ -438,7 +447,7 @@ class MainActivity : ComponentActivity() {
                                                     startPos.y > screenH * 0.10f &&
                                                     startPos.y < screenH * 0.42f
 
-                                                if (canCloseWorkshopFromHome && (isVertical || (isHorizontal && totalDx < 0f))) {
+                                                if (canCloseWorkshopFromHome && (!isHorizontal || totalDx < 0f)) {
                                                     return@awaitEachGesture
                                                 }
 

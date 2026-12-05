@@ -21,9 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -55,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -63,6 +61,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -143,12 +144,22 @@ fun WorkshopScreen(
 
     val scope = rememberCoroutineScope()
     val cncListState = rememberLazyListState()
-    // Keep vertical drags on non-scrollable parts of a page from starting a tab swipe.
-    val verticalDragFallback = rememberDraggableState { }
     val tabs = WorkshopBottomTab.entries
     val selectedTab = tabs[pagerState.settledPage]
     val pagePosition = remember(pagerState) { { pagerState.currentPage + pagerState.currentPageOffsetFraction } }
     val pageDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+    val tabFling = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = workshopPageAnimation)
+    var pagerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var referenceTabStripCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val isInReferenceTabStrip: (Offset) -> Boolean = remember(pagerState) {
+        { position ->
+            val pager = pagerCoordinates
+            val strip = referenceTabStripCoordinates
+            pagerState.settledPage == WorkshopBottomTab.REFERENCE.ordinal &&
+                pager?.isAttached == true && strip?.isAttached == true &&
+                strip.boundsInRoot().contains(pager.localToRoot(position))
+        }
+    }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var activeModule by remember { mutableStateOf<WorkshopModule?>(null) }
     var activeCncTile by rememberSaveable { mutableStateOf<CncHubTile?>(null) }
@@ -233,13 +244,16 @@ fun WorkshopScreen(
                     .fillMaxSize()
                     .padding(bottom = if (hideBottomDock) 0.dp else workshopDockHeight + workshopDockPadding * 2)
                     .clipToBounds()
-                    .draggable(
-                        state = verticalDragFallback,
-                        orientation = Orientation.Vertical,
-                        enabled = canSwipeTabs
+                    .onGloballyPositioned { pagerCoordinates = it }
+                    .workshopTabSwipe(
+                        enabled = canSwipeTabs,
+                        pagerState = pagerState,
+                        pageDirection = pageDirection,
+                        flingBehavior = tabFling,
+                        isInReferenceTabStrip = isInReferenceTabStrip,
+                        scope = scope
                     ),
-                flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = workshopPageAnimation),
-                userScrollEnabled = canSwipeTabs
+                userScrollEnabled = false
             ) { page ->
                 val tab = tabs[page]
                 Column(
@@ -321,7 +335,8 @@ fun WorkshopScreen(
                             WorkshopBottomTab.REFERENCE -> {
                                 WorkshopReferenceTab(
                                     isDarkTheme = isDarkTheme,
-                                    modifier = Modifier
+                                    modifier = Modifier,
+                                    onTabStripPositioned = { referenceTabStripCoordinates = it }
                                 )
                             }
                             WorkshopBottomTab.CNC -> {
