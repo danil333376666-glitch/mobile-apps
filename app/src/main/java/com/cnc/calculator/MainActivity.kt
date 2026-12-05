@@ -23,12 +23,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -99,7 +101,8 @@ class MainActivity : ComponentActivity() {
                 val latestActiveTool by rememberUpdatedState(activeTool)
                 var isWorkshopInnerOpen by remember { mutableStateOf(false) }
                 val latestWsInnerOpen by rememberUpdatedState(isWorkshopInnerOpen)
-                val workshopPagerState = rememberPagerState { WorkshopBottomTab.entries.size }
+                var workshopTab by remember { mutableStateOf(WorkshopBottomTab.HOME) }
+                var referenceContent by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
                 // Staged progressive pre-warming so cold startup stays instant
                 var isPanelsWarm by remember { mutableStateOf(false) }
@@ -330,6 +333,14 @@ class MainActivity : ComponentActivity() {
                                         return@awaitEachGesture
                                     }
 
+                                    // Keep drags in the reference tabs and pager, including at their scroll limits.
+                                    val reference = referenceContent
+                                    if (workshopProgress.value > 0.05f && reference?.isAttached == true &&
+                                        reference.boundsInRoot().contains(down.position)
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+
                                     val pointerId = down.id
                                     val startPos = down.position
                                     var lastPos = startPos
@@ -429,10 +440,8 @@ class MainActivity : ComponentActivity() {
 
                                                 if (isHorizontal && curConv < 0.05f && !scrollingLongDisplay) {
                                                     if (curWs > 0.05f) {
-                                                        // Swipes on the other Workshop tabs belong to the pager.
-                                                        val canSwipeCloseWorkshop = totalDx > 0f &&
-                                                            workshopPagerState.settledPage == WorkshopBottomTab.HOME.ordinal &&
-                                                            !workshopPagerState.canScrollBackward
+                                                        val canSwipeCloseWorkshop =
+                                                            workshopTab == WorkshopBottomTab.HOME && totalDx > 0f
                                                         if (!latestWsInnerOpen && (canSwipeCloseWorkshop || curWs < 0.99f)) {
                                                             transitionJob?.cancel()
                                                             tooltipController.dismissImmediately()
@@ -778,7 +787,8 @@ class MainActivity : ComponentActivity() {
                                     }
                             ) {
                                 WorkshopScreen(
-                                    pagerState = workshopPagerState,
+                                    selectedTab = workshopTab,
+                                    onSelectTab = { workshopTab = it },
                                     isDarkTheme = uiState.isDarkTheme,
                                     accentColorId = uiState.accentColorId,
                                     soundEnabled = uiState.soundEnabled,
@@ -811,6 +821,9 @@ class MainActivity : ComponentActivity() {
                                     onToggleWorkshopFavorite = vm::toggleWorkshopFavorite,
                                     onToggleFavoriteThread = vm::toggleFavoriteThread,
                                     onInnerModuleOpenChange = { isWorkshopInnerOpen = it },
+                                    referenceContentModifier = Modifier.onGloballyPositioned {
+                                        referenceContent = it
+                                    },
                                     onCloseWorkshop = { animateWorkshopTo(false) }
                                 )
 
