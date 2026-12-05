@@ -1,5 +1,7 @@
 package com.cnc.calculator.logic
 
+import java.math.BigDecimal
+import java.math.BigInteger
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.atan2
@@ -61,7 +63,11 @@ data class TriangleResult(val sideA: Double, val sideB: Double, val hypC: Double
 data class MillingFeedResult(val rpm: Double, val feedPerRevMm: Double, val tableFeedMmMin: Double)
 data class ArcChordResult(val chordMm: Double, val arcLengthMm: Double, val sagittaHeightMm: Double)
 data class HardnessResult(val hrc: Double, val hb: Double, val hv: Double, val tensileMpa: Double)
-data class BatchTimeResult(val totalMinutes: Double, val hours: Int, val remMinutes: Int, val partsPerHour: Double)
+data class BatchTimeResult(
+    val totalSeconds: BigDecimal,
+    val partsPerHour: Double,
+    val partsPerShift: BigInteger?
+)
 
 data class GeneralTriangleResult(
     val a: Double, val b: Double, val c: Double,
@@ -225,12 +231,25 @@ object QuickCalcEngine {
         return null
     }
 
-    fun calcBatchTime(cycleSec: Double, loadSec: Double, qty: Int, setupMin: Double): BatchTimeResult? {
+    fun calcBatchTime(
+        cycleSec: Double,
+        loadSec: Double,
+        qty: Int,
+        setupMin: Double,
+        shiftHours: BigDecimal? = null
+    ): BatchTimeResult? {
+        if (!cycleSec.isFinite() || !loadSec.isFinite() || !setupMin.isFinite()) return null
         if (cycleSec <= 0.0 || loadSec < 0.0 || qty <= 0 || setupMin < 0.0) return null
-        val partSec = cycleSec + loadSec
-        val totalMin = setupMin + (partSec * qty) / 60.0
-        val hrs = (totalMin / 60.0).toInt()
-        val remMin = (totalMin - hrs * 60).toInt()
-        return BatchTimeResult(totalMin, hrs, remMin, 3600.0 / partSec)
+        if (shiftHours != null && shiftHours.signum() <= 0) return null
+
+        val secondsPerHour = BigDecimal.valueOf(3600)
+        val partSeconds = BigDecimal.valueOf(cycleSec) + BigDecimal.valueOf(loadSec)
+        val setupSeconds = BigDecimal.valueOf(setupMin) * BigDecimal.valueOf(60)
+        val totalSeconds = setupSeconds + partSeconds * BigDecimal.valueOf(qty.toLong())
+        val partsPerShift = shiftHours?.let {
+            val availableSeconds = (it * secondsPerHour - setupSeconds).max(BigDecimal.ZERO)
+            availableSeconds.divideToIntegralValue(partSeconds).toBigIntegerExact()
+        }
+        return BatchTimeResult(totalSeconds, 3600.0 / partSeconds.toDouble(), partsPerShift)
     }
 }
