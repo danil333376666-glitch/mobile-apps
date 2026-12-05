@@ -27,6 +27,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -77,10 +79,12 @@ import com.cnc.calculator.model.WorkshopRegistry
 import com.cnc.calculator.ui.components.*
 import com.cnc.calculator.ui.screens.workshop.*
 import com.cnc.calculator.ui.theme.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WorkshopScreen(
+    pagerState: PagerState,
     isDarkTheme: Boolean,
     accentColorId: Int,
     soundEnabled: Boolean,
@@ -113,23 +117,18 @@ fun WorkshopScreen(
     onToggleWorkshopFavorite: (WorkshopModuleId) -> Boolean,
     onToggleFavoriteThread: (String) -> Boolean,
     onInnerModuleOpenChange: (Boolean) -> Unit = {},
-    referenceContentModifier: Modifier = Modifier,
     onCloseWorkshop: () -> Unit
 ) {
     val view = LocalView.current
     val toastController = LocalClipboardPopupController.current
 
-    var selectedTab by remember { mutableStateOf(WorkshopBottomTab.HOME) }
+    val scope = rememberCoroutineScope()
+    val tabs = WorkshopBottomTab.entries
+    val selectedTab = tabs[pagerState.currentPage]
     var showSettingsDialog by remember { mutableStateOf(false) }
     var activeModule by remember { mutableStateOf<WorkshopModule?>(null) }
     var isCncInnerOpen by remember { mutableStateOf(false) }
     var pendingFavoriteThreadKey by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != WorkshopBottomTab.CNC) {
-            isCncInnerOpen = false
-        }
-    }
 
     LaunchedEffect(activeModule, isCncInnerOpen) {
         onInnerModuleOpenChange(activeModule != null || isCncInnerOpen)
@@ -140,7 +139,7 @@ fun WorkshopScreen(
             activeModule = null
             pendingFavoriteThreadKey = null
         } else {
-            selectedTab = WorkshopBottomTab.HOME
+            scope.launch { pagerState.animateScrollToPage(WorkshopBottomTab.HOME.ordinal) }
         }
     }
 
@@ -191,69 +190,60 @@ fun WorkshopScreen(
             )
             .windowInsetsPadding(WindowInsets.systemBars)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header (hidden cleanly when inside CNC G/M-codes full-screen list)
-            if (!hideBottomDock) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when (selectedTab) {
-                                WorkshopBottomTab.HOME -> "Мастерская"
-                                WorkshopBottomTab.REFERENCE -> "Справочник"
-                                WorkshopBottomTab.CNC -> "ЧПУ"
-                                WorkshopBottomTab.FAVORITES -> "Избранное"
-                            },
-                            fontSize = 26.sp,
-                            lineHeight = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = primaryText
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "калькулятор • расчеты • чпу • справочник",
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = activeModule == null && !hideBottomDock
+        ) { page ->
+            val tab = tabs[page]
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Header (hidden cleanly when inside CNC G/M-codes full-screen list)
+                if (tab != WorkshopBottomTab.CNC || !isCncInnerOpen) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tab.title,
+                                fontSize = 26.sp,
+                                lineHeight = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = primaryText
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "калькулятор • расчеты • чпу • справочник",
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                    if (selectedTab == WorkshopBottomTab.HOME) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .clickable { showSettingsDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            SettingsGearIcon(color = primaryText, modifier = Modifier.size(23.dp))
+                        if (tab == WorkshopBottomTab.HOME) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showSettingsDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SettingsGearIcon(color = primaryText, modifier = Modifier.size(23.dp))
+                            }
                         }
                     }
                 }
-            }
 
-            // Smooth Animated Tab Content
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                        (fadeIn(tween(190)) + slideInHorizontally(tween(220)) { dir * it / 8 }) togetherWith
-                            (fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -dir * it / 10 })
-                    },
-                    label = "ws_tab_transition"
-                ) { tab ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
                     when (tab) {
                         WorkshopBottomTab.HOME -> {
                             WorkshopTilesGrid(
@@ -270,7 +260,7 @@ fun WorkshopScreen(
                         WorkshopBottomTab.REFERENCE -> {
                             WorkshopReferenceTab(
                                 isDarkTheme = isDarkTheme,
-                                modifier = referenceContentModifier
+                                modifier = Modifier
                             )
                         }
                         WorkshopBottomTab.CNC -> {
@@ -389,12 +379,12 @@ fun WorkshopScreen(
                 .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
             LiquidGlassBottomBar(
-                tabs = WorkshopBottomTab.entries,
+                tabs = tabs,
                 selectedTab = selectedTab,
                 isDarkTheme = isDarkTheme,
                 liquidGlassEnabled = liquidGlassEnabled,
                 hapticsEnabled = hapticsEnabled,
-                onSelectTab = { selectedTab = it },
+                onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } },
                 title = { it.title }
             ) { tab, tint, isSelected ->
                 when (tab) {

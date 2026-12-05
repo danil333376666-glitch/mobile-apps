@@ -23,20 +23,19 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cnc.calculator.model.CatalogTool
 import com.cnc.calculator.model.ToolsCatalogRegistry
+import com.cnc.calculator.model.WorkshopBottomTab
 import com.cnc.calculator.ui.components.ClipboardPopupController
 import com.cnc.calculator.ui.components.ClipboardPopupOverlay
 import com.cnc.calculator.ui.components.LocalClipboardPopupController
@@ -100,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 val latestActiveTool by rememberUpdatedState(activeTool)
                 var isWorkshopInnerOpen by remember { mutableStateOf(false) }
                 val latestWsInnerOpen by rememberUpdatedState(isWorkshopInnerOpen)
-                var referenceContent by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val workshopPagerState = rememberPagerState { WorkshopBottomTab.entries.size }
 
                 // Staged progressive pre-warming so cold startup stays instant
                 var isPanelsWarm by remember { mutableStateOf(false) }
@@ -331,14 +330,6 @@ class MainActivity : ComponentActivity() {
                                         return@awaitEachGesture
                                     }
 
-                                    // Keep drags in the reference tabs and pager, including at their scroll limits.
-                                    val reference = referenceContent
-                                    if (workshopProgress.value > 0.05f && reference?.isAttached == true &&
-                                        reference.boundsInRoot().contains(down.position)
-                                    ) {
-                                        return@awaitEachGesture
-                                    }
-
                                     val pointerId = down.id
                                     val startPos = down.position
                                     var lastPos = startPos
@@ -438,8 +429,11 @@ class MainActivity : ComponentActivity() {
 
                                                 if (isHorizontal && curConv < 0.05f && !scrollingLongDisplay) {
                                                     if (curWs > 0.05f) {
-                                                        // Only allow swipe left-to-right to close Workshop on the main hub (NEVER inside an active tab with horizontal scrolls/zoom!)
-                                                        if (!latestWsInnerOpen && (totalDx > 0f || curWs < 0.99f)) {
+                                                        // Swipes on the other Workshop tabs belong to the pager.
+                                                        val canSwipeCloseWorkshop = totalDx > 0f &&
+                                                            workshopPagerState.settledPage == WorkshopBottomTab.HOME.ordinal &&
+                                                            !workshopPagerState.canScrollBackward
+                                                        if (!latestWsInnerOpen && (canSwipeCloseWorkshop || curWs < 0.99f)) {
                                                             transitionJob?.cancel()
                                                             tooltipController.dismissImmediately()
                                                             clipboardController.dismiss()
@@ -784,6 +778,7 @@ class MainActivity : ComponentActivity() {
                                     }
                             ) {
                                 WorkshopScreen(
+                                    pagerState = workshopPagerState,
                                     isDarkTheme = uiState.isDarkTheme,
                                     accentColorId = uiState.accentColorId,
                                     soundEnabled = uiState.soundEnabled,
@@ -816,9 +811,6 @@ class MainActivity : ComponentActivity() {
                                     onToggleWorkshopFavorite = vm::toggleWorkshopFavorite,
                                     onToggleFavoriteThread = vm::toggleFavoriteThread,
                                     onInnerModuleOpenChange = { isWorkshopInnerOpen = it },
-                                    referenceContentModifier = Modifier.onGloballyPositioned {
-                                        referenceContent = it
-                                    },
                                     onCloseWorkshop = { animateWorkshopTo(false) }
                                 )
 
